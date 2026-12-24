@@ -1,0 +1,6 @@
+# SmartCampus — Marks Entry, Upload, Calculation & Publication Guides
+
+- **Marks Entry (`MARKS_ENTRY_GUIDE.md`):** Lecturers create assessments only for their own active `faculty_assignments`. The eligible student roster is loaded from `StudentEnrollmentJpaRepository.findEligibleRosterForSectionOnDate` on the assessment date. `UNMARKED`, `SCORED` (including `0`), and `ABSENT` remain strictly distinct.
+- **Bulk Upload (`MARKS_UPLOAD_GUIDE.md`):** Supports `.csv` and `.xlsx` templates (`usn`, `student_name`, `marks_obtained`, `result_status`, `remarks`). Rejects formulas (`CellType.FORMULA` or `=`, `+`, `@` prefixes), duplicate USNs, unknown USNs, and out-of-range marks. Previews are persisted in `marks_upload_batches` with 30-minute expiration, lecturer ownership checks, and single-use atomic confirmation into `DRAFT` marks.
+- **Calculation (`MARKS_CALCULATION_GUIDE.md`):** `MarksCalculationService` + `MarksCalculator.scaleMarks` use `BigDecimal` with `RoundingMode.HALF_UP`. Incomplete required components keep `policyComplete = false` (`Provisional`).
+- **Publication (`MARKS_PUBLICATION_GUIDE.md`):** Explicit two-step validate + publish flow with `PESSIMISTIC_WRITE` lock and optimistic `version` check. Rejects any register containing `UNMARKED` rows, snapshots `original_published_marks`/`original_published_status`, and sets `published_at`/`published_by`.

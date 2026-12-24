@@ -1,0 +1,89 @@
+package com.smartcampus.timetable.service.importer;
+
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import net.sourceforge.tess4j.Tesseract;
+import net.sourceforge.tess4j.TesseractException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/**
+ * Self-hosted Tess4J / Tesseract OCR adapter.
+ * Detects native tessdata availability at runtime so digital PDFs and spreadsheets
+ * continue operating even when native Tesseract is not installed on the host.
+ */
+@Component
+public class Tess4JOcrEngine implements OcrEngine {
+
+    private final String configuredDataPath;
+    private final String language;
+
+    public Tess4JOcrEngine(
+            @Value("${smartcampus.timetable.import-jobs.tesseract-datapath:}") String configuredDataPath,
+            @Value("${smartcampus.timetable.import-jobs.tesseract-language:eng}") String language
+    ) {
+        this.configuredDataPath = configuredDataPath;
+        this.language = (language == null || language.isBlank()) ? "eng" : language.trim();
+    }
+
+    @Override
+    public boolean isAvailable() {
+        return resolveDataPath() != null;
+    }
+
+    @Override
+    public OcrResult recognize(BufferedImage image) {
+        Path dataPath = resolveDataPath();
+        if (dataPath == null) {
+            return new OcrResult(
+                    false,
+                    "",
+                    "Native Tesseract OCR (tessdata/" + language + ".traineddata) is not installed on this host. "
+                            + "Use side-by-side manual entry or install Tesseract OCR."
+            );
+        }
+        try {
+            Tesseract tesseract = new Tesseract();
+            tesseract.setDatapath(dataPath.toString());
+            tesseract.setLanguage(language);
+            tesseract.setPageSegMode(6);
+            String text = tesseract.doOCR(image);
+            return new OcrResult(true, text == null ? "" : text, null);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError | TesseractException ex) {
+            return new OcrResult(
+                    false,
+                    "",
+                    "OCR engine unavailable on host: " + ex.getMessage()
+            );
+        }
+    }
+
+    private Path resolveDataPath() {
+        List<String> candidates = new java.util.ArrayList<>();
+        if (configuredDataPath != null && !configuredDataPath.isBlank()) {
+            candidates.add(configuredDataPath.trim());
+        }
+        String envPrefix = System.getenv("TESSDATA_PREFIX");
+        if (envPrefix != null && !envPrefix.isBlank()) {
+            candidates.add(envPrefix.trim());
+        }
+        candidates.add("C:\\Program Files\\Tesseract-OCR\\tessdata");
+        candidates.add("/usr/share/tesseract-ocr/5/tessdata");
+        candidates.add("/usr/share/tesseract-ocr/4.00/tessdata");
+        candidates.add("/usr/share/tessdata");
+
+        for (String candidate : candidates) {
+            try {
+                Path p = Path.of(candidate);
+                if (Files.isDirectory(p) && Files.exists(p.resolve(language + ".traineddata"))) {
+                    return p;
+                }
+            } catch (Exception ignored) {
+                // ignore invalid path syntax
+            }
+        }
+        return null;
+    }
+}

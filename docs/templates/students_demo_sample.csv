@@ -1,0 +1,7 @@
+usn,first_name,last_name,date_of_birth,department_code,academic_year,semester,section,student_email,student_mobile,parent_name,parent_mobile,parent_relationship,parent_messaging_consent
+1XX26CS101,Aarav,Patel,2007-03-14,CSE,2026-27,3,A,aarav.patel@example.edu,+919000000101,Rajesh Patel,+919000000201,FATHER,false
+1XX26CS102,Diya,Nair,2007-06-21,CSE,2026-27,3,A,diya.nair@example.edu,+919000000102,Lakshmi Nair,+919000000202,MOTHER,false
+1XX26CS103,Kabir,Verma,2007-01-09,CSE,2026-27,3,A,kabir.verma@example.edu,+919000000103,Amit Verma,+919000000203,FATHER,false
+1XX26CS104,Meera,Iyer,2007-09-30,CSE,2026-27,3,A,meera.iyer@example.edu,+919000000104,Suresh Iyer,+919000000204,FATHER,false
+1XX26CS105,Rohan,Das,2007-11-18,CSE,2026-27,3,A,rohan.das@example.edu,+919000000105,Anita Das,+919000000205,MOTHER,false
+1XX26CS106,Sneha,Kulkarni,2007-05-05,CSE,2026-27,3,A,sneha.kulkarni@example.edu,+919000000106,Prakash Kulkarni,+919000000206,FATHER,false

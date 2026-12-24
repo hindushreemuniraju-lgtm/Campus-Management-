@@ -1,0 +1,4 @@
+# SmartCampus — Permanent Locking & Security Boundaries
+
+- **Role Matrix:** Only the originally assigned active `TEACHER` can approve, reject, or directly correct (`ABSENT -> PRESENT` only). `ADMIN` has read-only oversight only; `STUDENT` can only submit requests for own `ABSENT` records within 24 hours.
+- **Database Defense-in-Depth (`V10`):** PostgreSQL triggers protect submitted sessions/records from deletion, protect `original_submitted_at` and `original_status` from mutation, and enforce `ABSENT -> PRESENT` only. Time-boundary enforcement (`clock.instant().isBefore(deadline)`) lives in `AttendanceCorrectionService` so fixed-`Clock` deterministic tests work reliably without production bypasses; privileged DB superusers are outside normal application roles and must be restricted via DB infrastructure controls.

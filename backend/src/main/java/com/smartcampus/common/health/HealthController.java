@@ -1,0 +1,53 @@
+package com.smartcampus.common.health;
+
+import com.smartcampus.common.api.ApiResponse;
+import java.time.Clock;
+import java.time.Instant;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Minimal public health-check endpoint for Phase 1 connectivity verification.
+ */
+@RestController
+@RequestMapping("/api/v1/health")
+public class HealthController {
+
+    private final JdbcTemplate jdbcTemplate;
+    private final Clock clock;
+
+    public HealthController(JdbcTemplate jdbcTemplate, Clock clock) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.clock = clock;
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<HealthStatusResponse>> checkHealth() {
+        Instant now = clock.instant();
+        boolean dbReachable = isDatabaseReachable();
+
+        HealthStatusResponse payload = new HealthStatusResponse(
+                dbReachable ? "UP" : "DEGRADED",
+                "SmartCampus",
+                "phase-1-foundation",
+                dbReachable ? "CONNECTED" : "UNREACHABLE",
+                now
+        );
+
+        HttpStatus status = dbReachable ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE;
+        return ResponseEntity.status(status).body(ApiResponse.ok(payload, now));
+    }
+
+    private boolean isDatabaseReachable() {
+        try {
+            Integer result = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
+            return result != null && result == 1;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+}

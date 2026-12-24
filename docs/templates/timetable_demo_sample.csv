@@ -1,0 +1,5 @@
+academic_year,department_code,semester,section,day_of_week,period_number,subject_code,faculty_id,classroom_code,class_type
+2026-27,CSE,3,A,MONDAY,1,CS301,FAC101,C-301,LECTURE
+2026-27,CSE,3,A,MONDAY,2,CS302,FAC102,C-301,LECTURE
+2026-27,CSE,3,A,WEDNESDAY,1,CS301,FAC101,C-301,TUTORIAL
+2026-27,CSE,3,A,THURSDAY,3,CS302,FAC102,LAB-1,LAB

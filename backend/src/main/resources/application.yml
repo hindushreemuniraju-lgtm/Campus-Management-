@@ -1,0 +1,114 @@
+spring:
+  application:
+    name: smartcampus-backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:smartcampus}
+    username: ${POSTGRES_USER:smartcampus_app}
+    password: ${POSTGRES_PASSWORD:smartcampus_dev_only}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: SmartCampusHikariPool
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 300000
+      connection-timeout: 20000
+      max-lifetime: 1800000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  servlet:
+    session:
+      timeout: ${SESSION_TIMEOUT:60m}
+      cookie:
+        http-only: true
+        same-site: ${SESSION_COOKIE_SAME_SITE:lax}
+        secure: ${SESSION_COOKIE_SECURE:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+smartcampus:
+  session:
+    absolute-max-lifetime-minutes: ${SESSION_ABSOLUTE_LIFETIME_MINUTES:480}
+    warning-before-expiry-seconds: ${SESSION_WARNING_SECONDS:300}
+    max-concurrent-sessions: ${SESSION_MAX_CONCURRENT:5}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  bootstrap:
+    admin:
+      enabled: ${SMARTCAMPUS_BOOTSTRAP_ADMIN_ENABLED:false}
+      identifier: ${BOOTSTRAP_ADMIN_ID:}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+  campus:
+    timezone: ${CAMPUS_TIMEZONE:Asia/Kolkata}
+  timetable:
+    upload:
+      max-file-bytes: 5242880
+      max-rows: 1000
+    import-jobs:
+      temp-dir: ${TIMETABLE_IMPORT_TEMP_DIR:${java.io.tmpdir}/smartcampus-timetable-imports}
+      max-file-bytes: ${TIMETABLE_IMPORT_MAX_BYTES:10485760}
+      max-pages: ${TIMETABLE_IMPORT_MAX_PAGES:8}
+      max-image-dimension: ${TIMETABLE_IMPORT_MAX_IMAGE_DIM:4096}
+      job-retention-hours: ${TIMETABLE_IMPORT_RETENTION_HOURS:24}
+      worker-threads: ${TIMETABLE_IMPORT_WORKER_THREADS:2}
+      tesseract-datapath: ${TESSERACT_DATAPATH:}
+      tesseract-language: ${TESSERACT_LANGUAGE:eng}
+  attendance:
+    minimum-percentage: ${ATTENDANCE_MIN_PERCENTAGE:85}
+    allow-late-initial-days: ${ATTENDANCE_LATE_INITIAL_DAYS:7}
+  marks:
+    amendment-enabled: ${MARKS_AMENDMENT_ENABLED:false}
+    upload:
+      max-file-bytes: 5242880
+      max-rows: 1000
+      preview-ttl-minutes: 30
+  notifications:
+    institution-contact: ${INSTITUTION_APPROVED_CONTACT:Academic Office (academic-office@smartcampus.edu)}
+    frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:5173}
+    outbox:
+      worker-enabled: ${NOTIFICATION_OUTBOX_WORKER_ENABLED:true}
+      batch-size: ${NOTIFICATION_OUTBOX_BATCH_SIZE:25}
+      max-attempts: ${NOTIFICATION_OUTBOX_MAX_ATTEMPTS:5}
+      claim-lease-seconds: 120
+      poll-delay-ms: 5000
+    email:
+      enabled: ${SMTP_EMAIL_ENABLED:false}
+      host: ${SMTP_HOST:}
+      port: ${SMTP_PORT:587}
+      username: ${SMTP_USERNAME:}
+      password: ${SMTP_PASSWORD:}
+      from-address: ${SMTP_FROM_ADDRESS:noreply@smartcampus.local}
+    whatsapp:
+      enabled: ${WHATSAPP_CLOUD_ENABLED:false}
+    push:
+      enabled: ${PUSH_DELIVERY_ENABLED:false}

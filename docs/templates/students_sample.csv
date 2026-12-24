@@ -1,0 +1,4 @@
+usn,student_name,date_of_birth,department_code,semester,section,student_email,student_mobile,parent_name,parent_mobile,parent_consent,academic_year,account_status
+1XX26CS001,Rahul Kumar,2007-08-15,CSE,3,A,rahul.kumar@example.edu,+919000000001,Suresh Kumar,+919000000011,true,2026-27,PENDING
+1XX26CS002,Ananya Sharma,2007-04-22,CSE,3,A,ananya.sharma@example.edu,+919000000002,Meena Sharma,+919000000012,true,2026-27,PENDING
+1XX26EC001,Vikram Rao,2007-11-03,ECE,3,B,vikram.rao@example.edu,+919000000003,Ramesh Rao,+919000000013,false,2026-27,PENDING

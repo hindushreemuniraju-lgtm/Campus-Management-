@@ -1,0 +1,12 @@
+# Development profile configuration
+logging:
+  level:
+    com.smartcampus: DEBUG
+    org.springframework.security: INFO
+    org.flywaydb: INFO
+
+springdoc:
+  swagger-ui:
+    enabled: true
+  api-docs:
+    enabled: true

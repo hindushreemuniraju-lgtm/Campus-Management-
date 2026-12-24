@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-palette="deep-teal">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#134E4A" />
+    <title>SmartCampus — Your Campus. Connected.</title>
+    <script>
+      // Prevent theme & palette flash before React hydrates
+      (function () {
+        try {
+          var validPalettes = [
+            'deep-teal',
+            'arctic-glass',
+            'sunset-glass',
+            'obsidian-champagne',
+            'forest-bloom',
+            'ink-coral',
+            'jet-cherry'
+          ];
+          var storedPalette = localStorage.getItem('smartcampus-palette');
+          var palette = validPalettes.indexOf(storedPalette) !== -1 ? storedPalette : 'deep-teal';
+          document.documentElement.setAttribute('data-palette', palette);
+
+          var storedTheme = localStorage.getItem('smartcampus-theme');
+          var theme = storedTheme === 'dark' || storedTheme === 'light' || storedTheme === 'system'
+            ? storedTheme
+            : 'light';
+          var resolved = theme;
+          if (theme === 'system') {
+            resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          if (resolved === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

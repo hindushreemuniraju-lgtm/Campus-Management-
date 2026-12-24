@@ -1,0 +1,332 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+ * SmartCampus 7-Palette Design Token System (Light Default + Dark Theme)
+ * 1. Deep Teal & Porcelain (DEFAULT)
+ * 2. Arctic Glass
+ * 3. Sunset Glass
+ * 4. Obsidian & Champagne
+ * 5. Forest & Bloom
+ * 6. Ink & Coral
+ * 7. Jet & Cherry
+ * ============================================================================ */
+
+:root,
+:root[data-palette="deep-teal"] {
+  --bg-main: #F6F8F8;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #EDF2F2;
+  --bg-glass: rgba(255, 255, 255, 0.76);
+
+  --brand-primary: #0F766E;
+  --brand-secondary: #14B8A6;
+  --brand-soft: rgba(15, 118, 110, 0.10);
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --border-subtle: #D8E3E2;
+
+  --status-success: #059669;
+  --status-success-soft: #ECFDF5;
+  --status-error: #DC2626;
+  --status-error-soft: #FEF2F2;
+  --status-warning: #D97706;
+  --status-warning-soft: #FFFBEB;
+  --status-info: #0284C7;
+  --status-info-soft: #EFF6FF;
+
+  --accent-lavender: #CCFBF1;
+  --accent-mint: #D1FAE5;
+  --accent-sky: #E0F2FE;
+
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 10px 28px rgba(15, 118, 110, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(15, 118, 110, 0.12);
+}
+
+.dark[data-palette="deep-teal"],
+.dark:not([data-palette]) {
+  --bg-main: #071314;
+  --bg-card: #0D1F21;
+  --bg-elevated: #132B2E;
+  --bg-glass: rgba(13, 31, 33, 0.78);
+
+  --brand-primary: #2DD4BF;
+  --brand-secondary: #5EEAD4;
+  --brand-soft: rgba(45, 212, 191, 0.14);
+
+  --text-primary: #F0FDFA;
+  --text-secondary: #99B8B6;
+  --border-subtle: #1E3A3D;
+
+  --status-success: #34D399;
+  --status-success-soft: rgba(52, 211, 153, 0.12);
+  --status-error: #F87171;
+  --status-error-soft: rgba(248, 113, 113, 0.12);
+  --status-warning: #FBBF24;
+  --status-warning-soft: rgba(251, 191, 36, 0.12);
+  --status-info: #38BDF8;
+  --status-info-soft: rgba(56, 189, 248, 0.12);
+
+  --accent-lavender: rgba(45, 212, 191, 0.14);
+  --accent-mint: rgba(52, 211, 153, 0.14);
+  --accent-sky: rgba(56, 189, 248, 0.14);
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.40);
+  --shadow-elevated: 0 16px 36px rgba(0, 0, 0, 0.55);
+}
+
+/* 2. Arctic Glass */
+:root[data-palette="arctic-glass"] {
+  --bg-main: #F3F7FC;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #E8F0FA;
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --brand-primary: #0284C7;
+  --brand-secondary: #38BDF8;
+  --brand-soft: rgba(2, 132, 199, 0.10);
+  --text-primary: #0C192C;
+  --text-secondary: #4B6382;
+  --border-subtle: #D6E4F2;
+  --accent-lavender: #E0F2FE;
+  --accent-mint: #DCFCE7;
+  --accent-sky: #DBEAFE;
+  --shadow-card: 0 1px 3px rgba(12, 25, 44, 0.04), 0 10px 28px rgba(2, 132, 199, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(2, 132, 199, 0.13);
+}
+
+.dark[data-palette="arctic-glass"] {
+  --bg-main: #07101E;
+  --bg-card: #0E1B2E;
+  --bg-elevated: #162842;
+  --bg-glass: rgba(14, 27, 46, 0.78);
+  --brand-primary: #38BDF8;
+  --brand-secondary: #7DD3FC;
+  --brand-soft: rgba(56, 189, 248, 0.15);
+  --text-primary: #F0F9FF;
+  --text-secondary: #94B3D1;
+  --border-subtle: #1F3654;
+  --accent-lavender: rgba(56, 189, 248, 0.15);
+  --accent-mint: rgba(52, 211, 153, 0.14);
+  --accent-sky: rgba(96, 165, 250, 0.15);
+}
+
+/* 3. Sunset Glass */
+:root[data-palette="sunset-glass"] {
+  --bg-main: #FDF7F4;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F9ECE6;
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --brand-primary: #EA580C;
+  --brand-secondary: #F59E0B;
+  --brand-soft: rgba(234, 88, 12, 0.10);
+  --text-primary: #1C120E;
+  --text-secondary: #6B534B;
+  --border-subtle: #EEDAD1;
+  --accent-lavender: #FFEDD5;
+  --accent-mint: #DCFCE7;
+  --accent-sky: #FEF3C7;
+  --shadow-card: 0 1px 3px rgba(28, 18, 14, 0.04), 0 10px 28px rgba(234, 88, 12, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(234, 88, 12, 0.12);
+}
+
+.dark[data-palette="sunset-glass"] {
+  --bg-main: #180E0B;
+  --bg-card: #231511;
+  --bg-elevated: #321E18;
+  --bg-glass: rgba(35, 21, 17, 0.80);
+  --brand-primary: #FB923C;
+  --brand-secondary: #FBBF24;
+  --brand-soft: rgba(251, 146, 60, 0.15);
+  --text-primary: #FFF7ED;
+  --text-secondary: #C4A499;
+  --border-subtle: #442A21;
+  --accent-lavender: rgba(251, 146, 60, 0.15);
+  --accent-mint: rgba(52, 211, 153, 0.13);
+  --accent-sky: rgba(251, 191, 36, 0.15);
+}
+
+/* 4. Obsidian & Champagne */
+:root[data-palette="obsidian-champagne"] {
+  --bg-main: #F8F6F2;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #EFECE4;
+  --bg-glass: rgba(255, 255, 255, 0.80);
+  --brand-primary: #9A7B2C;
+  --brand-secondary: #C5A059;
+  --brand-soft: rgba(154, 123, 44, 0.11);
+  --text-primary: #171512;
+  --text-secondary: #5F5A4F;
+  --border-subtle: #E2DDD0;
+  --accent-lavender: #F3EAD3;
+  --accent-mint: #E5F5EC;
+  --accent-sky: #EBE8DF;
+  --shadow-card: 0 1px 3px rgba(23, 21, 18, 0.04), 0 10px 28px rgba(154, 123, 44, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(154, 123, 44, 0.13);
+}
+
+.dark[data-palette="obsidian-champagne"] {
+  --bg-main: #0B0B0D;
+  --bg-card: #141418;
+  --bg-elevated: #1E1E24;
+  --bg-glass: rgba(20, 20, 24, 0.82);
+  --brand-primary: #E5C98B;
+  --brand-secondary: #F3DFB1;
+  --brand-soft: rgba(229, 201, 139, 0.14);
+  --text-primary: #FAF8F5;
+  --text-secondary: #A8A295;
+  --border-subtle: #2D2D35;
+  --accent-lavender: rgba(229, 201, 139, 0.14);
+  --accent-mint: rgba(52, 211, 153, 0.12);
+  --accent-sky: rgba(243, 223, 177, 0.12);
+}
+
+/* 5. Forest & Bloom */
+:root[data-palette="forest-bloom"] {
+  --bg-main: #F4F8F5;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #E8F2EB;
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --brand-primary: #15803D;
+  --brand-secondary: #EC4899;
+  --brand-soft: rgba(21, 128, 61, 0.10);
+  --text-primary: #0D1F14;
+  --text-secondary: #4B6354;
+  --border-subtle: #D5E5DA;
+  --accent-lavender: #FCE7F3;
+  --accent-mint: #DCFCE7;
+  --accent-sky: #E0F2FE;
+  --shadow-card: 0 1px 3px rgba(13, 31, 20, 0.04), 0 10px 28px rgba(21, 128, 61, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(21, 128, 61, 0.12);
+}
+
+.dark[data-palette="forest-bloom"] {
+  --bg-main: #07140D;
+  --bg-card: #0E2117;
+  --bg-elevated: #163022;
+  --bg-glass: rgba(14, 33, 23, 0.80);
+  --brand-primary: #4ADE80;
+  --brand-secondary: #F472B6;
+  --brand-soft: rgba(74, 222, 128, 0.14);
+  --text-primary: #F0FDF4;
+  --text-secondary: #94B8A2;
+  --border-subtle: #214230;
+  --accent-lavender: rgba(244, 114, 182, 0.14);
+  --accent-mint: rgba(74, 222, 128, 0.14);
+  --accent-sky: rgba(56, 189, 248, 0.12);
+}
+
+/* 6. Ink & Coral */
+:root[data-palette="ink-coral"] {
+  --bg-main: #F6F6FA;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #ECECF5;
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --brand-primary: #1E1B4B;
+  --brand-secondary: #F43F5E;
+  --brand-soft: rgba(30, 27, 75, 0.09);
+  --text-primary: #111026;
+  --text-secondary: #545275;
+  --border-subtle: #DCDCEB;
+  --accent-lavender: #E0E7FF;
+  --accent-mint: #FFE4E6;
+  --accent-sky: #F3E8FF;
+  --shadow-card: 0 1px 3px rgba(17, 16, 38, 0.04), 0 10px 28px rgba(30, 27, 75, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(244, 63, 94, 0.12);
+}
+
+.dark[data-palette="ink-coral"] {
+  --bg-main: #090914;
+  --bg-card: #121226;
+  --bg-elevated: #1C1C38;
+  --bg-glass: rgba(18, 18, 38, 0.80);
+  --brand-primary: #FB7185;
+  --brand-secondary: #818CF8;
+  --brand-soft: rgba(251, 113, 133, 0.14);
+  --text-primary: #F8FAFC;
+  --text-secondary: #9D9BBF;
+  --border-subtle: #2B2B52;
+  --accent-lavender: rgba(129, 140, 248, 0.14);
+  --accent-mint: rgba(251, 113, 133, 0.14);
+  --accent-sky: rgba(96, 165, 250, 0.14);
+}
+
+/* 7. Jet & Cherry */
+:root[data-palette="jet-cherry"] {
+  --bg-main: #F9F6F7;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F2EAEC;
+  --bg-glass: rgba(255, 255, 255, 0.78);
+  --brand-primary: #BE123C;
+  --brand-secondary: #E11D48;
+  --brand-soft: rgba(190, 18, 60, 0.10);
+  --text-primary: #181114;
+  --text-secondary: #665157;
+  --border-subtle: #E6D5D9;
+  --accent-lavender: #FFE4E6;
+  --accent-mint: #DCFCE7;
+  --accent-sky: #FCE7F3;
+  --shadow-card: 0 1px 3px rgba(24, 17, 20, 0.04), 0 10px 28px rgba(190, 18, 60, 0.06);
+  --shadow-elevated: 0 16px 36px rgba(190, 18, 60, 0.13);
+}
+
+.dark[data-palette="jet-cherry"] {
+  --bg-main: #0A090A;
+  --bg-card: #141214;
+  --bg-elevated: #211B1E;
+  --bg-glass: rgba(20, 18, 20, 0.82);
+  --brand-primary: #FB7185;
+  --brand-secondary: #F43F5E;
+  --brand-soft: rgba(251, 113, 133, 0.15);
+  --text-primary: #FFF1F2;
+  --text-secondary: #B8A3A8;
+  --border-subtle: #382A2E;
+  --accent-lavender: rgba(251, 113, 133, 0.15);
+  --accent-mint: rgba(52, 211, 153, 0.13);
+  --accent-sky: rgba(244, 63, 94, 0.14);
+}
+
+html {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  transition: background-color 0.28s ease, color 0.28s ease;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.bento-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.28s ease, transform 0.22s ease;
+}
+
+.bento-card:hover {
+  box-shadow: var(--shadow-elevated);
+}
+
+.glass-surface {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border: 1px solid var(--border-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

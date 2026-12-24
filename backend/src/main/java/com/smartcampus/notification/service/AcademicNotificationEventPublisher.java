@@ -1,0 +1,369 @@
+package com.smartcampus.notification.service;
+
+import com.smartcampus.attendance.persistence.entity.AttendanceCorrectionRequestEntity;
+import com.smartcampus.attendance.persistence.entity.AttendanceRecordEntity;
+import com.smartcampus.attendance.persistence.entity.AttendanceSessionEntity;
+import com.smartcampus.attendance.persistence.repository.AttendanceRecordJpaRepository;
+import com.smartcampus.auth.persistence.entity.UserEntity;
+import com.smartcampus.auth.persistence.repository.UserJpaRepository;
+import com.smartcampus.common.domain.AttendanceStatus;
+import com.smartcampus.common.util.AttendanceCalculator;
+import com.smartcampus.common.util.AttendanceDeadlinePreview;
+import com.smartcampus.examination.persistence.entity.AssessmentEntity;
+import com.smartcampus.examination.persistence.entity.AssessmentMarkEntity;
+import com.smartcampus.notification.domain.NotificationChannel;
+import com.smartcampus.notification.domain.NotificationEventType;
+import com.smartcampus.notification.domain.NotificationPriority;
+import com.smartcampus.notification.domain.RecipientType;
+import com.smartcampus.student.persistence.entity.ParentEntity;
+import com.smartcampus.student.persistence.entity.StudentEnrollmentEntity;
+import com.smartcampus.student.persistence.entity.StudentEntity;
+import com.smartcampus.student.persistence.entity.StudentParentEntity;
+import com.smartcampus.student.persistence.repository.StudentEnrollmentJpaRepository;
+import com.smartcampus.student.persistence.repository.StudentJpaRepository;
+import com.smartcampus.student.persistence.repository.StudentParentJpaRepository;
+import com.smartcampus.teacher.persistence.entity.TeacherEntity;
+import com.smartcampus.teacher.persistence.repository.TeacherJpaRepository;
+import com.smartcampus.timetable.persistence.entity.TimetableEntryEntity;
+import com.smartcampus.timetable.persistence.entity.TimetableVersionEntity;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Publishes domain-aligned notification events into the transactional outbox within
+ * the active business transaction. Never exposes raw tokens or other students' records.
+ */
+@Service
+public class AcademicNotificationEventPublisher {
+
+    private static final DateTimeFormatter IST_FORMATTER =
+            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a z").withZone(ZoneId.of("Asia/Kolkata"));
+
+    private final NotificationOutboxService outboxService;
+    private final UserJpaRepository userRepository;
+    private final StudentJpaRepository studentRepository;
+    private final TeacherJpaRepository teacherRepository;
+    private final StudentParentJpaRepository studentParentRepository;
+    private final StudentEnrollmentJpaRepository enrollmentRepository;
+    private final AttendanceRecordJpaRepository attendanceRecordRepository;
+    private final String institutionContact;
+    private final BigDecimal vtuMinPercentage;
+
+    public AcademicNotificationEventPublisher(
+            NotificationOutboxService outboxService,
+            UserJpaRepository userRepository,
+            StudentJpaRepository studentRepository,
+            TeacherJpaRepository teacherRepository,
+            StudentParentJpaRepository studentParentRepository,
+            StudentEnrollmentJpaRepository enrollmentRepository,
+            AttendanceRecordJpaRepository attendanceRecordRepository,
+            @Value("${smartcampus.notifications.institution-contact:Academic Office}") String institutionContact,
+            @Value("${smartcampus.attendance.minimum-percentage:85}") BigDecimal vtuMinPercentage
+    ) {
+        this.outboxService = outboxService;
+        this.userRepository = userRepository;
+        this.studentRepository = studentRepository;
+        this.teacherRepository = teacherRepository;
+        this.studentParentRepository = studentParentRepository;
+        this.enrollmentRepository = enrollmentRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
+        this.institutionContact = institutionContact;
+        this.vtuMinPercentage = vtuMinPercentage;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishAccountInvitation(UserEntity user, Instant expiresAt) {
+        String email = resolveUserEmail(user);
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("identifier", user.getLoginIdentifier());
+        payload.put("expiresAtIst", IST_FORMATTER.format(expiresAt));
+        payload.put("templateKey", "ACCOUNT_INVITATION_EMAIL");
+
+        outboxService.enqueue(
+                NotificationEventType.ACCOUNT_INVITATION,
+                NotificationChannel.EMAIL,
+                "INVITE:" + user.getId() + ":" + expiresAt.toEpochMilli(),
+                user.getId(),
+                email,
+                RecipientType.USER,
+                "Activate your SmartCampus account",
+                payload,
+                "USER_ACCOUNT",
+                user.getId(),
+                expiresAt
+        );
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishPasswordReset(UserEntity user, Instant expiresAt) {
+        String email = resolveUserEmail(user);
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("identifier", user.getLoginIdentifier());
+        payload.put("expiresAtIst", IST_FORMATTER.format(expiresAt));
+        payload.put("templateKey", "PASSWORD_RESET_EMAIL");
+
+        outboxService.enqueue(
+                NotificationEventType.PASSWORD_RESET,
+                NotificationChannel.EMAIL,
+                "PWRESET:" + user.getId() + ":" + expiresAt.toEpochMilli(),
+                user.getId(),
+                email,
+                RecipientType.USER,
+                "SmartCampus Password Reset Request",
+                payload,
+                "USER_ACCOUNT",
+                user.getId(),
+                expiresAt
+        );
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishAttendanceSubmittedEvents(AttendanceSessionEntity session, List<AttendanceRecordEntity> records) {
+        Instant deadline = session.getOriginalSubmittedAt().plus(Duration.ofHours(24));
+        String deadlineIst = IST_FORMATTER.format(deadline);
+        String lecturerName = session.getTeacher().getFirstName() + " " + session.getTeacher().getLastName();
+        String subjectLabel = session.getSubject().getCode().value() + " — " + session.getSubject().getName();
+        String classTime = session.getScheduledStartTime().toString().substring(0, 5)
+                + " - " + session.getScheduledEndTime().toString().substring(0, 5);
+
+        List<UUID> studentIds = records.stream().map(r -> r.getStudent().getId()).toList();
+        Map<UUID, UUID> studentUserMap = new HashMap<>();
+        for (UserEntity u : userRepository.findByStudentIdIn(studentIds)) {
+            studentUserMap.put(u.getStudentId(), u.getId());
+        }
+
+        for (AttendanceRecordEntity rec : records) {
+            UUID studentId = rec.getStudent().getId();
+            UUID userId = studentUserMap.get(studentId);
+            if (rec.getCurrentStatus() == AttendanceStatus.ABSENT) {
+                if (userId != null) {
+                    outboxService.enqueueInApp(
+                            NotificationEventType.ATTENDANCE_ABSENT,
+                            "ATT_ABSENT_INAPP:" + rec.getId(),
+                            userId,
+                            "Absence Recorded: " + session.getSubject().getCode().value(),
+                            "You were marked ABSENT for " + subjectLabel + " on " + session.getClassDate()
+                                    + " (" + classTime + "). Correction deadline: " + deadlineIst + ".",
+                            NotificationPriority.HIGH,
+                            "/student/attendance/corrections",
+                            "ATTENDANCE_RECORD",
+                            rec.getId(),
+                            null
+                    );
+                }
+                List<StudentParentEntity> links = studentParentRepository.findByStudentId(studentId);
+                for (StudentParentEntity link : links) {
+                    ParentEntity parent = link.getParent();
+                    if (parent.isWhatsappConsentGiven() && parent.getMobileNumber() != null && !parent.getMobileNumber().isBlank()) {
+                        Map<String, Object> waPayload = new LinkedHashMap<>();
+                        waPayload.put("studentName", rec.getStudent().getFirstName() + " " + rec.getStudent().getLastName());
+                        waPayload.put("usn", rec.getStudent().getUsn().value());
+                        waPayload.put("subjectName", subjectLabel);
+                        waPayload.put("classTime", classTime);
+                        waPayload.put("classDate", session.getClassDate().toString());
+                        waPayload.put("lecturerName", lecturerName);
+                        waPayload.put("approvedContact", institutionContact);
+                        waPayload.put("deadlineIst", deadlineIst);
+                        outboxService.enqueue(
+                                NotificationEventType.ATTENDANCE_ABSENT,
+                                NotificationChannel.WHATSAPP,
+                                "ATT_ABSENT_WA:" + rec.getId() + ":" + parent.getId(),
+                                userId,
+                                parent.getMobileNumber(),
+                                RecipientType.PARENT_GUARDIAN,
+                                "SmartCampus Attendance Alert",
+                                waPayload,
+                                "ATTENDANCE_RECORD",
+                                rec.getId(),
+                                deadline
+                        );
+                    }
+                }
+            }
+
+            if (userId != null) {
+                checkAndNotifySubjectShortage(studentId, userId, session);
+            }
+        }
+    }
+
+    private void checkAndNotifySubjectShortage(UUID studentId, UUID userId, AttendanceSessionEntity session) {
+        List<Object[]> rows = attendanceRecordRepository.aggregateBySubjectForStudent(
+                studentId, session.getAcademicYear().getId(), session.getSemester().getId());
+        for (Object[] row : rows) {
+            UUID subId = (UUID) row[0];
+            if (!subId.equals(session.getSubject().getId())) continue;
+            long total = ((Number) row[3]).longValue();
+            long present = row[4] != null ? ((Number) row[4]).longValue() : 0L;
+            if (total > 0 && !AttendanceCalculator.meetsMinimumThresholdExact(present, total, vtuMinPercentage)) {
+                BigDecimal pct = AttendanceCalculator.calculatePercentage((int) present, (int) total, 0);
+                outboxService.enqueueInApp(
+                        NotificationEventType.ATTENDANCE_SHORTAGE,
+                        "ATT_SHORTAGE:" + studentId + ":" + subId + ":" + session.getId(),
+                        userId,
+                        "Attendance Shortage Alert: " + session.getSubject().getCode().value(),
+                        "Your attendance in " + session.getSubject().getCode().value() + " is " + pct
+                                + "% (" + present + "/" + total + "), below the VTU 85% minimum requirement.",
+                        NotificationPriority.URGENT,
+                        "/student/attendance",
+                        "ATTENDANCE_SESSION",
+                        session.getId(),
+                        null
+                );
+            }
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishCorrectionEvent(
+            NotificationEventType eventType,
+            AttendanceCorrectionRequestEntity req,
+            AttendanceSessionEntity session
+    ) {
+        String subjectCode = session.getSubject().getCode().value();
+        if (eventType == NotificationEventType.ATTENDANCE_CORRECTION_REQUESTED) {
+            userRepository.findByTeacherIdIn(List.of(session.getTeacher().getId())).stream().findFirst()
+                    .ifPresent(tu -> outboxService.enqueueInApp(
+                            eventType,
+                            "CORR_REQ:" + req.getId(),
+                            tu.getId(),
+                            "Correction Request: " + subjectCode,
+                            req.getStudent().getUsn().value() + " requested an ABSENT -> PRESENT correction for "
+                                    + subjectCode + " (" + session.getClassDate() + ").",
+                            NotificationPriority.HIGH,
+                            "/teacher/attendance/corrections",
+                            "CORRECTION_REQUEST",
+                            req.getId(),
+                            session.getOriginalSubmittedAt().plus(Duration.ofHours(24))
+                    ));
+            return;
+        }
+
+        UUID studentId = req.getStudent().getId();
+        userRepository.findByStudentIdIn(List.of(studentId)).stream().findFirst()
+                .ifPresent(su -> outboxService.enqueueInApp(
+                        eventType,
+                        "CORR_DECISION:" + eventType.name() + ":" + req.getId(),
+                        su.getId(),
+                        "Attendance Correction " + eventType.name().replace("ATTENDANCE_CORRECTION_", ""),
+                        "Your attendance correction request for " + subjectCode + " (" + session.getClassDate() + ") is "
+                                + eventType.name().replace("ATTENDANCE_CORRECTION_", "") + ".",
+                        NotificationPriority.NORMAL,
+                        "/student/attendance/corrections",
+                        "CORRECTION_REQUEST",
+                        req.getId(),
+                        null
+                ));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishTimetablePublished(TimetableVersionEntity version, List<TimetableEntryEntity> entries) {
+        String label = version.getDepartment().getCode().value()
+                + " Sem " + version.getSemester().getSemesterNumber()
+                + " Sec " + version.getSection().getSectionName()
+                + " (v" + version.getVersionNumber() + ")";
+
+        List<StudentEnrollmentEntity> enrollments = enrollmentRepository.findEligibleRosterForSectionOnDate(
+                version.getSection().getId(), version.getEffectiveFrom());
+        List<UUID> studentIds = enrollments.stream().map(e -> e.getStudent().getId()).toList();
+        for (UserEntity su : userRepository.findByStudentIdIn(studentIds)) {
+            outboxService.enqueueInApp(
+                    NotificationEventType.TIMETABLE_PUBLISHED,
+                    "TT_PUB_ST:" + version.getId() + ":" + su.getId(),
+                    su.getId(),
+                    "Timetable Published: " + label,
+                    "Your section timetable " + label + " is now published (effective " + version.getEffectiveFrom() + ").",
+                    NotificationPriority.NORMAL,
+                    "/student/timetable",
+                    "TIMETABLE_VERSION",
+                    version.getId(),
+                    null
+            );
+        }
+
+        Set<UUID> teacherIds = new HashSet<>();
+        for (TimetableEntryEntity e : entries) {
+            if (e.getFacultyAssignment() != null && e.getFacultyAssignment().getTeacher() != null) {
+                teacherIds.add(e.getFacultyAssignment().getTeacher().getId());
+            }
+        }
+        if (!teacherIds.isEmpty()) {
+            for (UserEntity tu : userRepository.findByTeacherIdIn(teacherIds)) {
+                outboxService.enqueueInApp(
+                        NotificationEventType.TIMETABLE_PUBLISHED,
+                        "TT_PUB_TR:" + version.getId() + ":" + tu.getId(),
+                        tu.getId(),
+                        "Teaching Timetable Published: " + label,
+                        "A timetable affecting your teaching assignments (" + label + ") has been published.",
+                        NotificationPriority.NORMAL,
+                        "/teacher/timetable",
+                        "TIMETABLE_VERSION",
+                        version.getId(),
+                        null
+                );
+            }
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishMarksPublished(AssessmentEntity assessment, List<AssessmentMarkEntity> marks) {
+        List<UUID> studentIds = marks.stream().map(m -> m.getStudent().getId()).toList();
+        Map<UUID, UUID> studentUserMap = new HashMap<>();
+        for (UserEntity u : userRepository.findByStudentIdIn(studentIds)) {
+            studentUserMap.put(u.getStudentId(), u.getId());
+        }
+
+        String title = "Marks Published: " + assessment.getSubject().getCode().value() + " — " + assessment.getAssessmentTitle();
+        for (AssessmentMarkEntity mark : marks) {
+            UUID userId = studentUserMap.get(mark.getStudent().getId());
+            if (userId == null) continue;
+            outboxService.enqueueInApp(
+                    NotificationEventType.INTERNAL_MARKS_PUBLISHED,
+                    "MARKS_PUB:" + assessment.getId() + ":" + mark.getId(),
+                    userId,
+                    title,
+                    "Your result for " + assessment.getAssessmentTitle() + " (" + assessment.getSubject().getCode().value()
+                            + ") has been published.",
+                    NotificationPriority.NORMAL,
+                    "/student/marks",
+                    "ASSESSMENT",
+                    assessment.getId(),
+                    null
+            );
+        }
+    }
+
+    private String resolveUserEmail(UserEntity user) {
+        if (user.getStudentId() != null) {
+            return studentRepository.findById(user.getStudentId())
+                    .map(s -> s.getEmail() != null ? s.getEmail().value() : null)
+                    .orElse(null);
+        }
+        if (user.getTeacherId() != null) {
+            return teacherRepository.findById(user.getTeacherId())
+                    .map(t -> t.getEmail() != null ? t.getEmail().value() : null)
+                    .orElse(null);
+        }
+        return null;
+    }
+}
