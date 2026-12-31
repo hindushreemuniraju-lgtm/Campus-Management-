@@ -59,6 +59,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Real SMTP Email Delivery (disabled by default until SMTP env vars are set) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- Database & Migrations -->
         <dependency>
             <groupId>org.postgresql</groupId>

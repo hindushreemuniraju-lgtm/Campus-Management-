@@ -199,14 +199,45 @@ public class AcademicNotificationEventPublisher {
 
     @Transactional(propagation = Propagation.REQUIRED)
     public void publishPasswordReset(UserEntity user, Instant expiresAt) {
+        publishPasswordReset(user, expiresAt, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishPasswordReset(UserEntity user, Instant expiresAt, String rawToken) {
         String email = resolveUserEmail(user);
         if (email == null || email.isBlank()) {
             return;
         }
+        String recipientName = resolveUserDisplayName(user);
+        String identifier = user.getLoginIdentifier();
+        String expiresAtIst = IST_FORMATTER.format(expiresAt);
+        String resetUrl = frontendBaseUrl + "/reset-password"
+                + (rawToken != null && !rawToken.isBlank()
+                ? "?token=" + URLEncoder.encode(rawToken, StandardCharsets.UTF_8)
+                : "");
+
+        String htmlBody = "<div style=\"font-family:Inter,Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a\">"
+                + "<div style=\"border-bottom:2px solid #0f766e;padding-bottom:12px;margin-bottom:20px\">"
+                + "<h2 style=\"margin:0;color:#0f766e\">SmartCampus — Password Recovery</h2>"
+                + "<p style=\"margin:4px 0 0;font-size:13px;color:#475569\">Your Campus. Connected.</p>"
+                + "</div>"
+                + "<p>Hello <strong>" + escapeHtml(recipientName) + "</strong>,</p>"
+                + "<p>A password reset was requested for account <strong>" + escapeHtml(identifier) + "</strong>.</p>"
+                + (rawToken != null && !rawToken.isBlank()
+                ? "<p><a href=\"" + escapeHtml(resetUrl) + "\" style=\"display:inline-block;padding:10px 18px;background:#0f766e;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600\">Reset Password</a></p>"
+                : "")
+                + "<p style=\"font-size:13px;color:#475569\">This one-time link expires on <strong>" + escapeHtml(expiresAtIst) + "</strong>. If you did not request this, you can safely ignore this email.</p>"
+                + "<p style=\"font-size:12px;color:#64748b\">Need help? Contact " + escapeHtml(institutionContact) + ".</p>"
+                + "</div>";
+
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("identifier", user.getLoginIdentifier());
-        payload.put("expiresAtIst", IST_FORMATTER.format(expiresAt));
+        payload.put("identifier", identifier);
+        payload.put("expiresAtIst", expiresAtIst);
         payload.put("templateKey", "PASSWORD_RESET_EMAIL");
+        if (rawToken != null && !rawToken.isBlank()) {
+            payload.put("resetUrl", resetUrl);
+            payload.put("htmlBody", htmlBody);
+        }
 
         outboxService.enqueue(
                 NotificationEventType.PASSWORD_RESET,

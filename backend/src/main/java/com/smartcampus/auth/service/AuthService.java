@@ -247,8 +247,8 @@ public class AuthService {
                 now
         );
         resetTokenRepository.save(token);
-        eventPublisher.publishPasswordReset(user, expiresAt);
-        auditService.record(normalized, user.getId(), "PASSWORD_RESET_REQUEST", "SUCCESS", "Reset token issued (mock delivery)");
+        eventPublisher.publishPasswordReset(user, expiresAt, rawToken);
+        auditService.record(normalized, user.getId(), "PASSWORD_RESET_REQUEST", "SUCCESS", "Reset token issued via notification outbox");
         return rawToken;
     }
 

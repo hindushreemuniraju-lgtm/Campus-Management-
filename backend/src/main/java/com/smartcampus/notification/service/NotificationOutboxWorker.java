@@ -177,16 +177,27 @@ public class NotificationOutboxWorker {
     }
 
     private void purgeSensitiveTokenIfInvitation(NotificationOutboxEntity current) {
-        if (current.getEventType() != NotificationEventType.ACCOUNT_INVITATION || current.getPayloadJson() == null) {
+        if ((current.getEventType() != NotificationEventType.ACCOUNT_INVITATION
+                && current.getEventType() != NotificationEventType.PASSWORD_RESET)
+                || current.getPayloadJson() == null) {
             return;
         }
         try {
             Map<String, Object> map = objectMapper.readValue(
                     current.getPayloadJson(), new TypeReference<Map<String, Object>>() {});
+            boolean changed = false;
             if (map.containsKey("activationUrl") || map.containsKey("rawToken")) {
                 map.put("activationUrl", "[PURGED_AFTER_DELIVERY]");
                 map.remove("rawToken");
                 map.remove("htmlBody");
+                changed = true;
+            }
+            if (map.containsKey("resetUrl")) {
+                map.put("resetUrl", "[PURGED_AFTER_DELIVERY]");
+                map.remove("htmlBody");
+                changed = true;
+            }
+            if (changed) {
                 current.purgeSensitivePayload(objectMapper.writeValueAsString(map));
             }
         } catch (Exception ignored) {
