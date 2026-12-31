@@ -129,7 +129,7 @@ export function TeacherCorrectionsPage() {
 
         {loading ? (
           <div className="bento-card h-36 animate-pulse" />
-        ) : requests.length === 0 ? (
+        ) : error ? null : requests.length === 0 ? (
           <div className="bento-card p-8 text-center text-xs" style={{ color: 'var(--text-secondary)' }}>
             No matching correction requests in your inbox.
           </div>

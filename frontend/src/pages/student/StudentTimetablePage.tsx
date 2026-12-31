@@ -5,12 +5,11 @@ import { STUDENT_NAV_ITEMS } from '../../components/layout/roleNavItems';
 import { DayScheduleList, WeeklyTimetableGrid } from '../../components/timetable/TimetableGrid';
 import { useAuth } from '../../context/authContextValue';
 import { apiRequest, getApiBaseUrl } from '../../services/apiClient';
+import { shiftIsoDate } from '../../utils/calendarDate';
 import { TEACHING_DAYS, type DayOfWeek, type StudentTimetableResponse } from '../../types/timetable';
 
 function shiftDate(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return shiftIsoDate(iso, days);
 }
 
 export function StudentTimetablePage() {

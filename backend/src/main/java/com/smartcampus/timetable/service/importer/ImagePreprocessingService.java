@@ -6,7 +6,10 @@ import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Iterator;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -28,19 +31,105 @@ public class ImagePreprocessingService {
 
     public BufferedImage decodeImage(byte[] bytes) throws IOException {
         ImageIO.scanForPlugins();
-        BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
-        if (img == null || img.getWidth() <= 0 || img.getHeight() <= 0) {
-            throw new IOException("Corrupted or unreadable image data.");
+        try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            if (iis == null) {
+                throw new IOException("Corrupted or unreadable image stream.");
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) {
+                throw new IOException("Unsupported or corrupted image data.");
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int w = reader.getWidth(0);
+                int h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || w > 10000 || h > 10000 || ((long) w * h) > 40_000_000L) {
+                    throw new IOException("Image dimensions (" + w + "x" + h + ") exceed safe decompression limits.");
+                }
+                BufferedImage img = reader.read(0);
+                if (img == null) {
+                    throw new IOException("Unable to decode image pixels.");
+                }
+                return boundDimensions(img);
+            } finally {
+                reader.dispose();
+            }
         }
-        return boundDimensions(img);
     }
 
     public BufferedImage preprocessForOcr(BufferedImage source) {
         BufferedImage bounded = boundDimensions(source);
-        BufferedImage gray = toGrayscale(bounded);
+        BufferedImage upscaled = upscaleIfLowRes(bounded, 2000);
+        BufferedImage gray = toGrayscale(upscaled);
         BufferedImage contrasted = stretchContrast(gray);
         BufferedImage denoised = boxBlur3x3(contrasted);
-        return otsuBinarize(denoised);
+        BufferedImage binary = otsuBinarize(denoised);
+        return autoDeskew(binary);
+    }
+
+    public BufferedImage upscaleIfLowRes(BufferedImage img, int minWidth) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        if (w >= minWidth || w <= 0 || h <= 0) {
+            return img;
+        }
+        double scale = Math.min(2.2, (double) minWidth / w);
+        int targetW = Math.min(maxDimension, (int) Math.round(w * scale));
+        int targetH = Math.min(maxDimension, (int) Math.round(h * scale));
+        BufferedImage resized = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = resized.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.drawImage(img, 0, 0, targetW, targetH, null);
+        } finally {
+            g.dispose();
+        }
+        return resized;
+    }
+
+    public BufferedImage cropNormalized(BufferedImage img, double xNorm, double yNorm, double wNorm, double hNorm) {
+        int x = Math.max(0, Math.min(img.getWidth() - 1, (int) Math.round(xNorm * img.getWidth())));
+        int y = Math.max(0, Math.min(img.getHeight() - 1, (int) Math.round(yNorm * img.getHeight())));
+        int w = Math.max(10, Math.min(img.getWidth() - x, (int) Math.round(wNorm * img.getWidth())));
+        int h = Math.max(10, Math.min(img.getHeight() - y, (int) Math.round(hNorm * img.getHeight())));
+        return img.getSubimage(x, y, w, h);
+    }
+
+    public BufferedImage autoDeskew(BufferedImage binary) {
+        double bestAngle = 0.0;
+        double bestVar = horizontalProjectionVariance(binary);
+        for (double angle = -3.0; angle <= 3.0; angle += 0.75) {
+            if (Math.abs(angle) < 0.1) continue;
+            BufferedImage candidate = rotate(binary, angle);
+            double var = horizontalProjectionVariance(candidate);
+            if (var > bestVar * 1.03) {
+                bestVar = var;
+                bestAngle = angle;
+            }
+        }
+        return Math.abs(bestAngle) < 0.1 ? binary : rotate(binary, bestAngle);
+    }
+
+    private double horizontalProjectionVariance(BufferedImage binary) {
+        int w = binary.getWidth();
+        int h = binary.getHeight();
+        int stepX = Math.max(1, w / 200);
+        double sum = 0;
+        double sumSq = 0;
+        int count = 0;
+        for (int y = 0; y < h; y += 2) {
+            int dark = 0;
+            for (int x = 0; x < w; x += stepX) {
+                if (binary.getRaster().getSample(x, y, 0) < 128) dark++;
+            }
+            sum += dark;
+            sumSq += (double) dark * dark;
+            count++;
+        }
+        if (count == 0) return 0;
+        double mean = sum / count;
+        return (sumSq / count) - (mean * mean);
     }
 
     public BufferedImage boundDimensions(BufferedImage img) {

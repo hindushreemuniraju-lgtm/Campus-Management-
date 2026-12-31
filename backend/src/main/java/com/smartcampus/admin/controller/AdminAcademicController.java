@@ -19,6 +19,7 @@ import com.smartcampus.department.persistence.repository.DepartmentJpaRepository
 import com.smartcampus.security.SmartCampusUserDetails;
 import com.smartcampus.subject.persistence.entity.SubjectEntity;
 import com.smartcampus.subject.persistence.repository.SubjectJpaRepository;
+import com.smartcampus.timetable.service.importer.TimetableTextParser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -327,6 +328,10 @@ public class AdminAcademicController {
             @AuthenticationPrincipal SmartCampusUserDetails admin
     ) {
         SubjectCode code = new SubjectCode(req.code());
+        if (TimetableTextParser.looksLikeTimeRange(req.name())) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiError.of("INVALID_SUBJECT_NAME", "Subject name cannot be a period timing (e.g. 09:00-09:55).", List.of(), clock.instant()));
+        }
         if (subjectRepository.existsByCode(code)) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(ApiError.of("DUPLICATE_SUBJECT", "Subject code already exists", List.of(), clock.instant()));
@@ -348,7 +353,13 @@ public class AdminAcademicController {
         if (sub == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiError.of("NOT_FOUND", "Subject not found", List.of(), clock.instant()));
         }
-        if (req.name() != null && !req.name().isBlank()) sub.setName(req.name().trim());
+        if (req.name() != null && !req.name().isBlank()) {
+            if (TimetableTextParser.looksLikeTimeRange(req.name())) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(ApiError.of("INVALID_SUBJECT_NAME", "Subject name cannot be a period timing (e.g. 09:00-09:55).", List.of(), clock.instant()));
+            }
+            sub.setName(req.name().trim());
+        }
         if (req.credits() != null && req.credits() >= 0 && req.credits() <= 10) sub.setCredits(req.credits().shortValue());
         if (req.subjectType() != null) sub.setSubjectType(req.subjectType());
         if (req.active() != null) sub.setActive(req.active());

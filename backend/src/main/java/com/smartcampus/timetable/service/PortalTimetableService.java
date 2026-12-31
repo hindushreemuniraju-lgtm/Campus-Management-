@@ -7,9 +7,12 @@ import com.smartcampus.timetable.dto.TimetableDtos.PeriodDto;
 import com.smartcampus.timetable.dto.TimetableDtos.ScheduleSlotDto;
 import com.smartcampus.timetable.dto.TimetableDtos.StudentTimetableResponse;
 import com.smartcampus.timetable.dto.TimetableDtos.TeacherTimetableResponse;
+import com.smartcampus.timetable.persistence.entity.TimetableDateOverrideEntity;
 import com.smartcampus.timetable.persistence.entity.TimetableEntryEntity;
 import com.smartcampus.timetable.persistence.entity.TimetableVersionEntity;
 import com.smartcampus.timetable.persistence.repository.PeriodConfigurationJpaRepository;
+import com.smartcampus.timetable.persistence.repository.TimetableDateOverrideJpaRepository;
+import com.smartcampus.timetable.persistence.repository.TimetableEntryFacultyJpaRepository;
 import com.smartcampus.timetable.persistence.repository.TimetableEntryJpaRepository;
 import com.smartcampus.timetable.persistence.repository.TimetableVersionJpaRepository;
 import java.io.ByteArrayOutputStream;
@@ -45,27 +48,33 @@ import org.springframework.transaction.annotation.Transactional;
 public class PortalTimetableService {
 
     private final TimetableEntryJpaRepository entryRepository;
+    private final TimetableEntryFacultyJpaRepository entryFacultyRepository;
     private final TimetableVersionJpaRepository versionRepository;
     private final PeriodConfigurationJpaRepository periodRepository;
     private final StudentEnrollmentJpaRepository enrollmentRepository;
     private final TimetableImportService importService;
+    private final TimetableDateOverrideJpaRepository overrideRepository;
     private final Clock clock;
     private final ZoneId campusZone;
 
     public PortalTimetableService(
             TimetableEntryJpaRepository entryRepository,
+            TimetableEntryFacultyJpaRepository entryFacultyRepository,
             TimetableVersionJpaRepository versionRepository,
             PeriodConfigurationJpaRepository periodRepository,
             StudentEnrollmentJpaRepository enrollmentRepository,
             TimetableImportService importService,
+            TimetableDateOverrideJpaRepository overrideRepository,
             Clock clock,
             @Value("${smartcampus.campus.timezone:Asia/Kolkata}") String timezone
     ) {
         this.entryRepository = entryRepository;
+        this.entryFacultyRepository = entryFacultyRepository;
         this.versionRepository = versionRepository;
         this.periodRepository = periodRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.importService = importService;
+        this.overrideRepository = overrideRepository;
         this.clock = clock;
         this.campusZone = ZoneId.of(timezone);
     }
@@ -80,15 +89,38 @@ public class PortalTimetableService {
         LocalDate weekEnd = weekStart.plusDays(5);
 
         List<TimetableEntryEntity> entries = entryRepository.findPublishedForTeacherInDateRange(teacherId, weekStart, weekEnd);
-        List<ScheduleSlotDto> slots = entries.stream()
-                .filter(e -> isActiveOnWeekDay(e.getTimetableVersion(), weekStart, e.getDayOfWeek()))
-                .map(e -> toSlot(e, today, nowTime))
+        List<TimetableDateOverrideEntity> weekOverrides = overrideRepository.findActiveInDateRange(weekStart, weekEnd);
+        java.util.Map<String, TimetableDateOverrideEntity> overrideMap = new java.util.HashMap<>();
+        for (TimetableDateOverrideEntity ov : weekOverrides) {
+            overrideMap.put(ov.getOriginalEntry().getId() + ":" + ov.getOverrideDate(), ov);
+        }
+
+        java.util.List<ScheduleSlotDto> mutableSlots = new java.util.ArrayList<>();
+        java.util.Set<UUID> seenOverrideIds = new java.util.HashSet<>();
+        for (TimetableEntryEntity e : entries) {
+            if (!isActiveOnWeekDay(e.getTimetableVersion(), weekStart, e.getDayOfWeek())) continue;
+            LocalDate slotDate = weekStart.with(TemporalAdjusters.nextOrSame(e.getDayOfWeek()));
+            TimetableDateOverrideEntity ov = overrideMap.get(e.getId() + ":" + slotDate);
+            if (ov != null) {
+                seenOverrideIds.add(ov.getId());
+                mutableSlots.add(toAdjustedSlot(e, ov, today, nowTime));
+            } else {
+                mutableSlots.add(toSlot(e, today, nowTime));
+            }
+        }
+        // Include incoming substituted/exchanged classes where this teacher is covering
+        for (TimetableDateOverrideEntity ov : weekOverrides) {
+            if (!seenOverrideIds.contains(ov.getId()) && ov.getEffectiveTeacher().getId().equals(teacherId)) {
+                mutableSlots.add(toAdjustedSlot(ov.getOriginalEntry(), ov, today, nowTime));
+            }
+        }
+
+        List<ScheduleSlotDto> slots = mutableSlots.stream()
                 .sorted(Comparator.comparing(ScheduleSlotDto::dayOfWeek).thenComparing(ScheduleSlotDto::startTime))
                 .toList();
 
-        double weeklyHours = entries.stream()
-                .filter(e -> isActiveOnWeekDay(e.getTimetableVersion(), weekStart, e.getDayOfWeek()))
-                .mapToDouble(e -> Duration.between(e.getStartTime(), e.getEndTime()).toMinutes() / 60.0)
+        double weeklyHours = slots.stream()
+                .mapToDouble(s -> Duration.between(s.startTime(), s.endTime()).toMinutes() / 60.0)
                 .sum();
 
         ScheduleSlotDto current = slots.stream().filter(ScheduleSlotDto::currentClass).findFirst().orElse(null);
@@ -129,9 +161,18 @@ public class PortalTimetableService {
         TimetableVersionEntity activeVersion = publishedVersions.get(0);
         List<TimetableEntryEntity> entries = entryRepository
                 .findByTimetableVersionIdOrderByDayOfWeekAscStartTimeAsc(activeVersion.getId());
+        List<TimetableDateOverrideEntity> weekOverrides = overrideRepository.findActiveInDateRange(weekStart, weekEnd);
+        java.util.Map<String, TimetableDateOverrideEntity> overrideMap = new java.util.HashMap<>();
+        for (TimetableDateOverrideEntity ov : weekOverrides) {
+            overrideMap.put(ov.getOriginalEntry().getId() + ":" + ov.getOverrideDate(), ov);
+        }
 
         List<ScheduleSlotDto> slots = entries.stream()
-                .map(e -> toSlot(e, today, nowTime))
+                .map(e -> {
+                    LocalDate slotDate = weekStart.with(TemporalAdjusters.nextOrSame(e.getDayOfWeek()));
+                    TimetableDateOverrideEntity ov = overrideMap.get(e.getId() + ":" + slotDate);
+                    return ov != null ? toAdjustedSlot(e, ov, today, nowTime) : toSlot(e, today, nowTime);
+                })
                 .sorted(Comparator.comparing(ScheduleSlotDto::dayOfWeek).thenComparing(ScheduleSlotDto::startTime))
                 .toList();
 
@@ -228,11 +269,23 @@ public class PortalTimetableService {
         boolean current = isToday && !nowTime.isBefore(e.getStartTime()) && nowTime.isBefore(e.getEndTime());
         boolean upcoming = isToday && nowTime.isBefore(e.getStartTime());
         TimetableVersionEntity tv = e.getTimetableVersion();
+        List<String> coLabels = entryFacultyRepository.findByTimetableEntryIdOrderByDisplayOrderAsc(e.getId()).stream()
+                .map(ef -> ef.getFacultyAssignment().getTeacher().getFirstName() + " "
+                        + ef.getFacultyAssignment().getTeacher().getLastName()
+                        + " (" + ef.getFacultyAssignment().getTeacher().getFacultyId().value() + ")")
+                .toList();
+        String lecturerName = e.getFacultyAssignment() != null
+                ? e.getFacultyAssignment().getTeacher().getFirstName() + " "
+                        + e.getFacultyAssignment().getTeacher().getLastName()
+                : "Activity (No faculty assigned)";
+        String facId = e.getFacultyAssignment() != null
+                ? e.getFacultyAssignment().getTeacher().getFacultyId().value()
+                : "";
 
         return new ScheduleSlotDto(
                 e.getId(),
                 tv.getId(),
-                e.getFacultyAssignment().getId(),
+                e.getFacultyAssignment() != null ? e.getFacultyAssignment().getId() : null,
                 e.getDayOfWeek(),
                 e.getPeriod().getPeriodNumber(),
                 e.getPeriod().getLabel(),
@@ -245,13 +298,69 @@ public class PortalTimetableService {
                 e.getClassroom().getRoomCode(),
                 e.getClassroom().getRoomName(),
                 e.getClassroom().getBuilding(),
-                e.getFacultyAssignment().getTeacher().getFirstName() + " " + e.getFacultyAssignment().getTeacher().getLastName(),
-                e.getFacultyAssignment().getTeacher().getFacultyId().value(),
+                lecturerName,
+                facId,
                 tv.getDepartment().getCode().value(),
                 tv.getSemester().getSemesterNumber(),
                 tv.getSection().getSectionName(),
                 current,
-                upcoming
+                upcoming,
+                false,
+                null,
+                null,
+                null,
+                null,
+                coLabels,
+                e.getBlockStartTime(),
+                e.getBlockEndTime()
+        );
+    }
+
+    private ScheduleSlotDto toAdjustedSlot(
+            TimetableEntryEntity orig,
+            TimetableDateOverrideEntity ov,
+            LocalDate today,
+            LocalTime nowTime
+    ) {
+        boolean isToday = ov.getOverrideDate().equals(today);
+        boolean current = isToday && !nowTime.isBefore(ov.getEffectiveStartTime()) && nowTime.isBefore(ov.getEffectiveEndTime());
+        boolean upcoming = isToday && nowTime.isBefore(ov.getEffectiveStartTime());
+        TimetableVersionEntity tv = orig.getTimetableVersion();
+        String origLecturer = orig.getFacultyAssignment() != null
+                ? orig.getFacultyAssignment().getTeacher().getFirstName() + " "
+                        + orig.getFacultyAssignment().getTeacher().getLastName()
+                : "Unassigned Activity";
+
+        return new ScheduleSlotDto(
+                orig.getId(),
+                tv.getId(),
+                ov.getEffectiveFacultyAssignment() != null
+                        ? ov.getEffectiveFacultyAssignment().getId()
+                        : (orig.getFacultyAssignment() != null ? orig.getFacultyAssignment().getId() : null),
+                ov.getOverrideDate().getDayOfWeek(),
+                ov.getEffectivePeriod().getPeriodNumber(),
+                ov.getEffectivePeriod().getLabel(),
+                PeriodType.TEACHING,
+                ov.getEffectiveStartTime(),
+                ov.getEffectiveEndTime(),
+                ov.getEffectiveSubject().getCode().value(),
+                ov.getEffectiveSubject().getName(),
+                orig.getClassType(),
+                ov.getEffectiveClassroom().getRoomCode(),
+                ov.getEffectiveClassroom().getRoomName(),
+                ov.getEffectiveClassroom().getBuilding(),
+                ov.getEffectiveTeacher().getFirstName() + " " + ov.getEffectiveTeacher().getLastName(),
+                ov.getEffectiveTeacher().getFacultyId().value(),
+                tv.getDepartment().getCode().value(),
+                tv.getSemester().getSemesterNumber(),
+                tv.getSection().getSectionName(),
+                current,
+                upcoming,
+                true,
+                ov.getOverrideType(),
+                origLecturer,
+                orig.getSubject().getCode().value(),
+                ov.getOverrideDate()
         );
     }
 

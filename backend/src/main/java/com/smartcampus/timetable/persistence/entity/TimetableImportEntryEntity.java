@@ -98,6 +98,18 @@ public class TimetableImportEntryEntity {
     @Column(name = "resolved_by_admin", nullable = false)
     private boolean resolvedByAdmin;
 
+    @Column(name = "additional_faculty_assignment_ids_json", columnDefinition = "TEXT")
+    private String additionalFacultyAssignmentIdsJson;
+
+    @Column(name = "faculty_exempt_confirmed", nullable = false)
+    private boolean facultyExemptConfirmed;
+
+    @Column(name = "faculty_exempt_confirmed_by", length = 64)
+    private String facultyExemptConfirmedBy;
+
+    @Column(name = "period_timing_confirmed", nullable = false)
+    private boolean periodTimingConfirmed;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -173,6 +185,14 @@ public class TimetableImportEntryEntity {
     public void setValidationErrorsJson(String validationErrorsJson) { this.validationErrorsJson = validationErrorsJson; }
     public boolean isResolvedByAdmin() { return resolvedByAdmin; }
     public void setResolvedByAdmin(boolean resolvedByAdmin) { this.resolvedByAdmin = resolvedByAdmin; }
+    public String getAdditionalFacultyAssignmentIdsJson() { return additionalFacultyAssignmentIdsJson; }
+    public void setAdditionalFacultyAssignmentIdsJson(String json) { this.additionalFacultyAssignmentIdsJson = json; }
+    public boolean isFacultyExemptConfirmed() { return facultyExemptConfirmed; }
+    public void setFacultyExemptConfirmed(boolean confirmed) { this.facultyExemptConfirmed = confirmed; }
+    public String getFacultyExemptConfirmedBy() { return facultyExemptConfirmedBy; }
+    public void setFacultyExemptConfirmedBy(String confirmedBy) { this.facultyExemptConfirmedBy = confirmedBy; }
+    public boolean isPeriodTimingConfirmed() { return periodTimingConfirmed; }
+    public void setPeriodTimingConfirmed(boolean confirmed) { this.periodTimingConfirmed = confirmed; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }

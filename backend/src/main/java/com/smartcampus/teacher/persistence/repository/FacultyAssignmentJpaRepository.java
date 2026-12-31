@@ -23,6 +23,10 @@ public interface FacultyAssignmentJpaRepository extends JpaRepository<FacultyAss
             UUID teacherId, UUID subjectId, UUID sectionId, UUID academicYearId);
 
     @EntityGraph(attributePaths = {"teacher", "subject", "department", "section", "section.semester", "academicYear"})
+    java.util.Optional<FacultyAssignmentEntity> findByTeacherIdAndSubjectIdAndSectionIdAndAcademicYearId(
+            UUID teacherId, UUID subjectId, UUID sectionId, UUID academicYearId);
+
+    @EntityGraph(attributePaths = {"teacher", "subject", "department", "section", "section.semester", "academicYear"})
     @Query("""
             SELECT fa FROM FacultyAssignmentEntity fa
             WHERE (:activeOnly = false OR fa.active = true)

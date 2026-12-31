@@ -156,14 +156,19 @@ function buildHttpError(
   return new ApiClientError(json?.message ?? `Request failed (${status})`, { status, code });
 }
 
+export interface ApiRequestOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {},
+  options: ApiRequestOptions = {},
   retryOnCsrfFailure = true,
 ): Promise<T> {
-  const method = (options.method ?? 'GET').toUpperCase();
+  const { timeoutMs, ...fetchOptions } = options;
+  const method = (fetchOptions.method ?? 'GET').toUpperCase();
   const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
-  const headers = new Headers(options.headers);
+  const headers = new Headers(fetchOptions.headers);
   headers.set('Accept', 'application/json');
 
   if (isMutation) {
@@ -171,17 +176,21 @@ export async function apiRequest<T>(
     if (csrf) {
       headers.set('X-XSRF-TOKEN', csrf);
     }
-    if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    if (!(fetchOptions.body instanceof FormData) && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
   }
 
-  const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
-    ...options,
-    method,
-    headers,
-    credentials: 'include',
-  });
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}${path}`,
+    {
+      ...fetchOptions,
+      method,
+      headers,
+      credentials: 'include',
+    },
+    timeoutMs,
+  );
 
   const json = await response.json().catch(() => null);
 
@@ -197,12 +206,16 @@ export async function apiRequest<T>(
     if (refreshedToken) {
       const retryHeaders = new Headers(headers);
       retryHeaders.set('X-XSRF-TOKEN', refreshedToken);
-      const retryRes = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
-        ...options,
-        method,
-        headers: retryHeaders,
-        credentials: 'include',
-      });
+      const retryRes = await fetchWithTimeout(
+        `${API_BASE_URL}${path}`,
+        {
+          ...fetchOptions,
+          method,
+          headers: retryHeaders,
+          credentials: 'include',
+        },
+        timeoutMs,
+      );
       const retryJson = await retryRes.json().catch(() => null);
       if (!retryRes.ok) {
         throw buildHttpError(retryRes.status, retryJson);

@@ -13,4 +13,6 @@ public interface TimetableImportJobJpaRepository extends JpaRepository<Timetable
     Page<TimetableImportJobEntity> findByCreatedByOrderByCreatedAtDesc(String createdBy, Pageable pageable);
     Page<TimetableImportJobEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
     List<TimetableImportJobEntity> findByExpiresAtBeforeAndJobStatusNotIn(Instant cutoff, List<ImportJobStatus> excluded);
+    List<TimetableImportJobEntity> findByJobStatusIn(List<ImportJobStatus> statuses);
+    List<TimetableImportJobEntity> findByTimetableVersionId(UUID timetableVersionId);
 }

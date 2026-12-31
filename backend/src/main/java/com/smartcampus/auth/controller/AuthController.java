@@ -22,6 +22,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -57,6 +59,8 @@ public class AuthController {
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final CsrfTokenRepository csrfTokenRepository;
     private final Clock clock;
+    private final Semaphore authConcurrencySemaphore;
+    private final long authAcquireTimeoutMs;
 
     @Value("${smartcampus.session.absolute-max-lifetime-minutes:480}")
     private long absoluteMaxLifetimeMinutes;
@@ -72,7 +76,9 @@ public class AuthController {
             SecurityContextRepository securityContextRepository,
             SessionAuthenticationStrategy sessionAuthenticationStrategy,
             CsrfTokenRepository csrfTokenRepository,
-            Clock clock
+            Clock clock,
+            @Value("${smartcampus.security.auth-concurrency-limit:12}") int authConcurrencyLimit,
+            @Value("${smartcampus.security.auth-acquire-timeout-ms:20000}") long authAcquireTimeoutMs
     ) {
         this.authenticationManager = authenticationManager;
         this.authService = authService;
@@ -82,6 +88,8 @@ public class AuthController {
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.csrfTokenRepository = csrfTokenRepository;
         this.clock = clock;
+        this.authConcurrencySemaphore = new Semaphore(Math.max(1, authConcurrencyLimit), true);
+        this.authAcquireTimeoutMs = Math.max(100L, authAcquireTimeoutMs);
     }
 
     public record CsrfResponse(String token) {}
@@ -115,11 +123,34 @@ public class AuthController {
                     .body(ApiError.of("RATE_LIMITED", "Too many login attempts. Please wait and try again.", List.of(), clock.instant()));
         }
 
+        boolean acquired;
+        try {
+            acquired = authConcurrencySemaphore.tryAcquire(authAcquireTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header("Retry-After", "2")
+                    .body(ApiError.of("AUTH_BUSY", "Authentication interrupted. Please retry.", List.of(), clock.instant()));
+        }
+        if (!acquired) {
+            auditService.record(normalizedId, null, "LOGIN", "OVERLOAD", "Bounded auth concurrency limit reached");
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header("Retry-After", "2")
+                    .body(ApiError.of("AUTH_BUSY", "Authentication service is busy. Please retry shortly.", List.of(), clock.instant()));
+        }
+
         try {
             Authentication auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(normalizedId, request.password())
             );
-            HttpSession session = httpRequest.getSession(true);
+            SmartCampusUserDetails principal = (SmartCampusUserDetails) auth.getPrincipal();
+            UserSessionResponse sessionResponse = authService.completeLoginAndBuildSession(
+                    principal.getUserId(),
+                    normalizedId,
+                    principal.getPasswordChangedAt()
+            );
+
+            httpRequest.getSession(true);
             sessionAuthenticationStrategy.onAuthentication(auth, httpRequest, httpResponse);
             // Force eager CSRF cookie emission after CsrfAuthenticationStrategy rotates/clears the token
             CsrfToken rotatedCsrf = (CsrfToken) httpRequest.getAttribute(CsrfToken.class.getName());
@@ -134,21 +165,25 @@ public class AuthController {
 
             HttpSession currentSession = httpRequest.getSession(false);
             if (currentSession != null) {
+                Instant loginNow = clock.instant();
                 currentSession.setAttribute(
                         AbsoluteSessionLifetimeFilter.SESSION_CREATED_AT_ATTR,
-                        clock.instant()
+                        loginNow
+                );
+                currentSession.setAttribute(
+                        AbsoluteSessionLifetimeFilter.LAST_USER_ACTIVITY_ATTR,
+                        loginNow
                 );
             }
 
-            SmartCampusUserDetails principal = (SmartCampusUserDetails) auth.getPrincipal();
             rateLimiter.reset("login:id:" + normalizedId);
-            authService.recordSuccessfulLogin(principal.getUserId(), normalizedId);
-
-            return ResponseEntity.ok(ApiResponse.ok(authService.buildSessionResponse(principal), clock.instant()));
+            return ResponseEntity.ok(ApiResponse.ok(sessionResponse, clock.instant()));
         } catch (AuthenticationException ex) {
             auditService.record(normalizedId, null, "LOGIN", "FAILURE", "Invalid credentials or inactive account");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiError.of("INVALID_CREDENTIALS", "Invalid login credentials", List.of(), clock.instant()));
+        } finally {
+            authConcurrencySemaphore.release();
         }
     }
 
@@ -192,7 +227,10 @@ public class AuthController {
                 ? inst
                 : Instant.ofEpochMilli(session.getCreationTime());
         Instant absoluteExpiresAt = createdAt.plus(Duration.ofMinutes(Math.max(5, absoluteMaxLifetimeMinutes)));
-        Instant idleExpiresAt = Instant.ofEpochMilli(session.getLastAccessedTime()).plusSeconds(Math.max(60, idleTimeout));
+        Instant lastActivity = session.getAttribute(AbsoluteSessionLifetimeFilter.LAST_USER_ACTIVITY_ATTR) instanceof Instant act
+                ? act
+                : Instant.ofEpochMilli(session.getLastAccessedTime());
+        Instant idleExpiresAt = lastActivity.plusSeconds(Math.max(60, idleTimeout));
         Instant effectiveExpiry = absoluteExpiresAt.isBefore(idleExpiresAt) ? absoluteExpiresAt : idleExpiresAt;
         long remaining = Math.max(0, Duration.between(now, effectiveExpiry).getSeconds());
         return ResponseEntity.ok(ApiResponse.ok(
@@ -200,6 +238,8 @@ public class AuthController {
                 now
         ));
     }
+
+    public record ResendActivationRequest(@jakarta.validation.constraints.NotBlank String identifier) {}
 
     @PostMapping("/activate")
     public ResponseEntity<?> activate(
@@ -221,6 +261,24 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(ApiError.of("ACTIVATION_FAILED", ex.getMessage(), List.of(), clock.instant()));
         }
+    }
+
+    @PostMapping("/activation/resend")
+    public ResponseEntity<?> resendActivation(
+            @Valid @RequestBody ResendActivationRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String normalized = request.identifier().trim().toUpperCase();
+        if (!rateLimiter.allowAttempt("resend:ip:" + httpRequest.getRemoteAddr())
+                || !rateLimiter.allowAttempt("resend:id:" + normalized)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(ApiError.of("RATE_LIMITED", "Too many resend requests. Please wait and try again.", List.of(), clock.instant()));
+        }
+        authService.resendActivationByIdentifier(normalized);
+        return ResponseEntity.ok(ApiResponse.ok(
+                new MessageResponse("If an eligible pending account exists for that ID, a new activation link has been queued for its registered institutional email."),
+                clock.instant()
+        ));
     }
 
     @PostMapping("/change-password")

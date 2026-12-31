@@ -154,39 +154,49 @@ class NativeOcrIntegrationTest {
         List<String> timetableLines = List.of(
                 "SmartCampus Institute of Technology",
                 "MONDAY | P1 | 09:00-10:00 | CS301 | FAC01 | CR-101 | LECTURE",
-                "TUESDAY | P4-P5 | 14:00-16:00 | CS302 | FAC01 | CR-101 | LAB"
+                "TUESDAY | P2 | 10:00-11:00 | SHORT BREAK | - | - | BREAK",
+                "TUESDAY | P4-P5 | 14:00-16:00 | CS302 | FAC01 | CR-101 | LAB",
+                "WEDNESDAY | P3 | 12:30-13:30 | LUNCH BREAK | - | - | BREAK"
         );
 
-        // 1. Digital PDF
+        // 1. Multi-Page Digital PDF (Page 1 text + Page 2 text, merged lab + breaks)
         long t0 = System.currentTimeMillis();
         byte[] digitalPdf;
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PDPage page = new PDPage(PDRectangle.A4);
-            doc.addPage(page);
-            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
-                cs.beginText();
-                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 11);
-                cs.newLineAtOffset(40, 740);
-                for (String line : timetableLines) {
-                    cs.showText(line);
-                    cs.newLineAtOffset(0, -18);
+            for (int p = 0; p < 2; p++) {
+                PDPage page = new PDPage(PDRectangle.A4);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    cs.beginText();
+                    cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 11);
+                    cs.newLineAtOffset(40, 740);
+                    List<String> pageLines = (p == 0) ? timetableLines : List.of(
+                            "SmartCampus Institute of Technology - Page 2",
+                            "THURSDAY | P1 | 09:00-10:00 | CS301 | FAC01 | CR-101 | LECTURE"
+                    );
+                    for (String line : pageLines) {
+                        cs.showText(line);
+                        cs.newLineAtOffset(0, -18);
+                    }
+                    cs.endText();
                 }
-                cs.endText();
             }
             doc.save(out);
             digitalPdf = out.toByteArray();
         }
         ImportJobDetailDto digitalResult = importService.submitImportJob(
-                new MockMultipartFile("file", "digital.pdf", "application/pdf", digitalPdf),
+                new MockMultipartFile("file", "digital-multipage.pdf", "application/pdf", digitalPdf),
                 year.getId(), dept.getId(), sem.getId(), sec.getId(),
                 year.getPeriod().getStartDate(), year.getPeriod().getEndDate(),
                 null, "ADMIN01", true
         );
         long digitalMs = System.currentTimeMillis() - t0;
+        assertThat(digitalResult.job().pageCount()).isEqualTo(2);
         assertThat(digitalResult.job().extractionMethod()).isEqualTo("PDF_TEXT");
         assertThat(digitalResult.job().jobStatus()).isEqualTo(ImportJobStatus.READY_TO_PUBLISH);
-        assertThat(digitalResult.entries()).hasSize(2);
-        assertThat(digitalResult.entries().get(1).spanPeriods()).isEqualTo(2);
+        assertThat(digitalResult.entries()).hasSize(5);
+        assertThat(digitalResult.entries().stream().filter(e -> e.breakSlot()).count()).isEqualTo(2);
+        assertThat(digitalResult.entries().stream().filter(e -> e.spanPeriods() == 2).count()).isEqualTo(1);
 
         // 2. Scanned PDF (image-only PDF forcing PDFRenderer + Tess4J OCR)
         long t1 = System.currentTimeMillis();

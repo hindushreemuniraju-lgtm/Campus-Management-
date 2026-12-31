@@ -5,6 +5,7 @@ import { motion } from 'motion/react';
 import { fadeUpVariant } from '../../animations/variants';
 import { SmartCampusLogo } from '../../components/common/SmartCampusLogo';
 import { useAuth } from '../../context/authContextValue';
+import { apiRequest } from '../../services/apiClient';
 
 export function LoginPage() {
   const [identifier, setIdentifier] = useState('');
@@ -12,6 +13,10 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showResend, setShowResend] = useState(false);
+  const [resendId, setResendId] = useState('');
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -176,10 +181,64 @@ export function LoginPage() {
             <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
             Activate Account
           </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setShowResend((v) => !v);
+              setResendId((prev) => prev || identifier);
+              setResendNotice(null);
+            }}
+            className="hover:underline"
+          >
+            Resend Activation Link
+          </button>
           <Link to="/forgot-password" className="hover:underline">
             Forgot Password?
           </Link>
         </div>
+
+        {showResend && (
+          <div className="rounded-xl border p-3.5 space-y-2.5 text-xs" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-card)' }}>
+            <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Request a fresh activation link (USN or Faculty ID)
+            </p>
+            <div className="flex gap-2">
+              <input
+                value={resendId}
+                onChange={(e) => setResendId(e.target.value)}
+                placeholder="e.g. 1XX26CS001 or FAC301"
+                className="flex-1 rounded-lg border px-2.5 py-1.5"
+                style={{ backgroundColor: 'var(--bg-main)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              />
+              <button
+                type="button"
+                disabled={resending || !resendId.trim()}
+                onClick={async () => {
+                  setResending(true);
+                  setResendNotice(null);
+                  try {
+                    const res = await apiRequest<{ message: string }>('/auth/activation/resend', {
+                      method: 'POST',
+                      body: JSON.stringify({ identifier: resendId.trim() }),
+                    });
+                    setResendNotice(res.message);
+                  } catch (err) {
+                    setResendNotice(err instanceof Error ? err.message : 'Unable to resend link.');
+                  } finally {
+                    setResending(false);
+                  }
+                }}
+                className="rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                {resending ? 'Sending...' : 'Send'}
+              </button>
+            </div>
+            {resendNotice && (
+              <p role="status" style={{ color: 'var(--status-success)' }}>{resendNotice}</p>
+            )}
+          </div>
+        )}
       </motion.div>
     </div>
   );

@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -63,6 +64,9 @@ public class AdminAccountController {
     private final AuthService authService;
     private final AuthAuditService auditService;
     private final Clock clock;
+
+    @Value("${smartcampus.security.expose-dev-tokens:true}")
+    private boolean exposeDevTokens = true;
 
     public AdminAccountController(
             UserJpaRepository userRepository,
@@ -113,6 +117,193 @@ public class AdminAccountController {
     public record UpdateAccountStatusRequest(@NotNull AccountStatus status) {}
 
     public record ActivationTokenResponse(UUID userId, String loginIdentifier, String devActivationToken) {}
+
+    public record AdminAccountDto(
+            UUID userId,
+            String loginIdentifier,
+            String email,
+            boolean primaryAdmin,
+            List<String> roles,
+            AccountStatus accountStatus,
+            boolean mustChangePassword,
+            Instant lastLoginAt,
+            Instant createdAt
+    ) {}
+
+    public record AdminRosterResponse(
+            int maxAdmins,
+            long currentCount,
+            boolean callerIsPrimaryAdmin,
+            List<AdminAccountDto> admins
+    ) {}
+
+    public record CreateSecondaryAdminRequest(
+            @NotBlank String identifier,
+            String email
+    ) {}
+
+    public record CreateSecondaryAdminResponse(
+            UUID userId,
+            String loginIdentifier,
+            String email,
+            AccountStatus accountStatus,
+            String devActivationToken
+    ) {}
+
+    public record AdminRecoveryResponse(
+            UUID userId,
+            String loginIdentifier,
+            String recoveryType,
+            String devToken
+    ) {}
+
+    @GetMapping("/accounts/admins")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<AdminRosterResponse>> listAdminAccounts(
+            @AuthenticationPrincipal SmartCampusUserDetails caller
+    ) {
+        List<AdminAccountDto> admins = userRepository.findAdminAccounts().stream()
+                .map(u -> new AdminAccountDto(
+                        u.getId(),
+                        u.getLoginIdentifier(),
+                        u.getEmail(),
+                        u.hasRole(UserRole.PRIMARY_ADMIN),
+                        u.getRoles().stream().map(r -> r.getName().name()).sorted().toList(),
+                        u.getAccountStatus(),
+                        u.isMustChangePassword(),
+                        u.getLastLoginAt(),
+                        u.getCreatedAt()
+                ))
+                .toList();
+        boolean callerIsPrimary = caller != null && caller.getRoles().contains(UserRole.PRIMARY_ADMIN);
+        return ResponseEntity.ok(ApiResponse.ok(
+                new AdminRosterResponse(2, admins.size(), callerIsPrimary, admins),
+                clock.instant()
+        ));
+    }
+
+    @PostMapping("/accounts/admins")
+    @PreAuthorize("hasRole('PRIMARY_ADMIN')")
+    @Transactional
+    public ResponseEntity<?> createSecondaryAdmin(
+            @Valid @RequestBody CreateSecondaryAdminRequest req,
+            @AuthenticationPrincipal SmartCampusUserDetails primaryAdmin
+    ) {
+        if (userRepository.countDistinctAdminAccounts() >= 2) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiError.of("ADMIN_LIMIT_REACHED",
+                            "SmartCampus allows a maximum of 2 administrator accounts (1 Primary + 1 Secondary).",
+                            List.of(), clock.instant()));
+        }
+
+        String normalized = req.identifier().trim().toUpperCase();
+        if (!normalized.matches("^[A-Z0-9._-]{3,40}$")) {
+            return ResponseEntity.badRequest()
+                    .body(ApiError.of("INVALID_IDENTIFIER",
+                            "Administrator ID must be 3–40 characters using letters, numbers, dot, underscore, or hyphen.",
+                            List.of(), clock.instant()));
+        }
+        if (userRepository.existsByLoginIdentifier(normalized)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiError.of("DUPLICATE_IDENTIFIER",
+                            "An account with this identifier already exists.",
+                            List.of(), clock.instant()));
+        }
+
+        String validatedEmail = null;
+        if (req.email() != null && !req.email().isBlank()) {
+            try {
+                validatedEmail = new EmailAddress(req.email().trim()).value();
+            } catch (IllegalArgumentException ex) {
+                return ResponseEntity.badRequest()
+                        .body(ApiError.of("INVALID_EMAIL", ex.getMessage(), List.of(), clock.instant()));
+            }
+        }
+
+        RoleEntity adminRole = roleRepository.findByName(UserRole.ADMIN)
+                .orElseThrow(() -> new IllegalStateException("ADMIN role missing"));
+
+        UserEntity secondary = new UserEntity(
+                UUID.randomUUID(),
+                normalized,
+                passwordEncoder.encode(TokenUtil.generateRawToken() + "!" + TokenUtil.generateRawToken()),
+                AccountStatus.PENDING_ACTIVATION,
+                true,
+                null,
+                null,
+                Set.of(adminRole)
+        );
+        if (validatedEmail != null) {
+            secondary.setEmail(validatedEmail);
+        }
+        userRepository.save(secondary);
+
+        String rawToken = authService.issueActivationToken(secondary, primaryAdmin.getUsername());
+        auditService.record(
+                primaryAdmin.getUsername(),
+                secondary.getId(),
+                "SECONDARY_ADMIN_CREATED",
+                "SUCCESS",
+                "Secondary administrator account created in PENDING_ACTIVATION state"
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(
+                new CreateSecondaryAdminResponse(
+                        secondary.getId(),
+                        secondary.getLoginIdentifier(),
+                        secondary.getEmail(),
+                        secondary.getAccountStatus(),
+                        exposeDevTokens ? rawToken : null
+                ),
+                clock.instant()
+        ));
+    }
+
+    @PostMapping("/accounts/admins/{userId}/recovery")
+    @PreAuthorize("hasRole('PRIMARY_ADMIN')")
+    @Transactional
+    public ResponseEntity<?> issueAdminRecovery(
+            @PathVariable UUID userId,
+            @AuthenticationPrincipal SmartCampusUserDetails primaryAdmin
+    ) {
+        UserEntity target = userRepository.findById(userId).orElse(null);
+        if (target == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiError.of("USER_NOT_FOUND", "Administrator account not found", List.of(), clock.instant()));
+        }
+        if (!target.hasRole(UserRole.ADMIN) && !target.hasRole(UserRole.PRIMARY_ADMIN)) {
+            return ResponseEntity.badRequest()
+                    .body(ApiError.of("NOT_AN_ADMIN", "Target account is not an administrator account", List.of(), clock.instant()));
+        }
+        if (target.getAccountStatus() == AccountStatus.DISABLED) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiError.of("ACCOUNT_DISABLED", "Re-enable the administrator account before issuing recovery.", List.of(), clock.instant()));
+        }
+
+        String recoveryType;
+        String rawToken;
+        if (target.getAccountStatus() == AccountStatus.PENDING_ACTIVATION) {
+            recoveryType = "ACTIVATION_INVITATION";
+            rawToken = authService.issueActivationToken(target, primaryAdmin.getUsername());
+            auditService.record(primaryAdmin.getUsername(), target.getId(), "ADMIN_ACTIVATION_RESENT", "SUCCESS",
+                    "Primary admin reissued activation invitation");
+        } else {
+            recoveryType = "PASSWORD_RESET";
+            rawToken = authService.requestPasswordReset(target.getLoginIdentifier());
+            auditService.record(primaryAdmin.getUsername(), target.getId(), "ADMIN_RECOVERY_ISSUED", "SUCCESS",
+                    "Primary admin initiated password recovery");
+        }
+
+        return ResponseEntity.ok(ApiResponse.ok(
+                new AdminRecoveryResponse(
+                        target.getId(),
+                        target.getLoginIdentifier(),
+                        recoveryType,
+                        exposeDevTokens ? rawToken : null
+                ),
+                clock.instant()
+        ));
+    }
 
     @GetMapping("/accounts/students")
     public ResponseEntity<ApiResponse<Page<AccountSummaryDto>>> listStudentAccounts(
@@ -200,7 +391,7 @@ public class AdminAccountController {
         auditService.record(admin.getUsername(), user.getId(), "TEACHER_CREATED", "SUCCESS", "Faculty account created");
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(
-                new RegisterTeacherResponse(teacher.getId(), user.getId(), facultyId.value(), rawToken),
+                new RegisterTeacherResponse(teacher.getId(), user.getId(), facultyId.value(), exposeDevTokens ? rawToken : null),
                 clock.instant()
         ));
     }
@@ -216,6 +407,25 @@ public class AdminAccountController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiError.of("USER_NOT_FOUND", "User account not found", List.of(), clock.instant()));
+        }
+        boolean targetIsAdmin = user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.PRIMARY_ADMIN);
+        if (targetIsAdmin && !admin.getRoles().contains(UserRole.PRIMARY_ADMIN)) {
+            auditService.record(admin.getUsername(), userId, "ADMIN_STATUS_CHANGE_BLOCKED", "FORBIDDEN",
+                    "Secondary admin attempted to modify an administrator account");
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiError.of("FORBIDDEN",
+                            "Only the Primary Administrator can modify administrator accounts.",
+                            List.of(), clock.instant()));
+        }
+        if (user.hasRole(UserRole.PRIMARY_ADMIN)
+                && req.status() != AccountStatus.ACTIVE
+                && userRepository.countActivePrimaryAdmins() <= 1) {
+            auditService.record(admin.getUsername(), userId, "LAST_PRIMARY_ADMIN_PROTECTION", "BLOCKED",
+                    "Prevented disabling last active PRIMARY_ADMIN");
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiError.of("LAST_PRIMARY_ADMIN_PROTECTED",
+                            "The last active Primary Administrator account cannot be disabled or locked.",
+                            List.of(), clock.instant()));
         }
         user.setAccountStatus(req.status());
         userRepository.save(user);
@@ -239,9 +449,18 @@ public class AdminAccountController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(ApiError.of("USER_NOT_FOUND", "User account not found", List.of(), clock.instant()));
         }
+        boolean targetIsAdmin = user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.PRIMARY_ADMIN);
+        if (targetIsAdmin && !admin.getRoles().contains(UserRole.PRIMARY_ADMIN)) {
+            auditService.record(admin.getUsername(), userId, "ADMIN_TOKEN_ISSUE_BLOCKED", "FORBIDDEN",
+                    "Secondary admin attempted to issue activation token for an administrator account");
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiError.of("FORBIDDEN",
+                            "Only the Primary Administrator can manage administrator account activation tokens.",
+                            List.of(), clock.instant()));
+        }
         String rawToken = authService.issueActivationToken(user, admin.getUsername());
         return ResponseEntity.ok(ApiResponse.ok(
-                new ActivationTokenResponse(user.getId(), user.getLoginIdentifier(), rawToken),
+                new ActivationTokenResponse(user.getId(), user.getLoginIdentifier(), exposeDevTokens ? rawToken : null),
                 clock.instant()
         ));
     }

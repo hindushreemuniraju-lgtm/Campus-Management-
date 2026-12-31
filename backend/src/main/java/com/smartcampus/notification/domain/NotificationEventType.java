@@ -13,6 +13,10 @@ public enum NotificationEventType {
     ATTENDANCE_CORRECTION_EXPIRED(NotificationCategory.ATTENDANCE, false),
     TIMETABLE_PUBLISHED(NotificationCategory.TIMETABLE, false),
     TIMETABLE_UPDATED(NotificationCategory.TIMETABLE, false),
+    CLASS_ADJUSTMENT_REQUESTED(NotificationCategory.TIMETABLE, false),
+    CLASS_ADJUSTMENT_ACCEPTED(NotificationCategory.TIMETABLE, false),
+    CLASS_ADJUSTMENT_REJECTED(NotificationCategory.TIMETABLE, false),
+    CLASS_ADJUSTMENT_CANCELLED(NotificationCategory.TIMETABLE, false),
     INTERNAL_MARKS_PUBLISHED(NotificationCategory.MARKS, false),
     CAMPUS_ANNOUNCEMENT(NotificationCategory.ANNOUNCEMENTS, false);
 

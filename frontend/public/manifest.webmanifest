@@ -1,0 +1,19 @@
+{
+  "name": "SmartCampus — Your Campus. Connected.",
+  "short_name": "SmartCampus",
+  "description": "Self-hosted institutional campus management platform for students, faculty, and administrators.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#134E4A",
+  "background_color": "#F8FAFC",
+  "icons": [
+    {
+      "src": "/icons/smartcampus-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -69,6 +69,21 @@ public class TimetableVersionEntity extends BaseAuditableEntity {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    @Column(name = "archived_by", length = 64)
+    private String archivedBy;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
+    @Column(name = "archive_reason", length = 255)
+    private String archiveReason;
+
+    @Column(name = "replaces_version_id")
+    private UUID replacesVersionId;
+
+    @Column(name = "replaced_by_version_id")
+    private UUID replacedByVersionId;
+
     protected TimetableVersionEntity() {
     }
 
@@ -108,6 +123,20 @@ public class TimetableVersionEntity extends BaseAuditableEntity {
     public String getCreatedBy() { return createdBy; }
     public String getPublishedBy() { return publishedBy; }
     public Instant getPublishedAt() { return publishedAt; }
+    public String getArchivedBy() { return archivedBy; }
+    public Instant getArchivedAt() { return archivedAt; }
+    public String getArchiveReason() { return archiveReason; }
+    public UUID getReplacesVersionId() { return replacesVersionId; }
+    public UUID getReplacedByVersionId() { return replacedByVersionId; }
+
+    public void updateEffectiveDates(LocalDate effectiveFrom, LocalDate effectiveTo) {
+        this.effectiveFrom = effectiveFrom;
+        this.effectiveTo = effectiveTo;
+    }
+
+    public void markReplaces(UUID replacesVersionId) {
+        this.replacesVersionId = replacesVersionId;
+    }
 
     public void publish(String adminIdentifier, Instant now) {
         this.status = TimetableStatus.PUBLISHED;
@@ -117,5 +146,15 @@ public class TimetableVersionEntity extends BaseAuditableEntity {
 
     public void archive() {
         this.status = TimetableStatus.ARCHIVED;
+    }
+
+    public void archive(String adminIdentifier, Instant now, String reason, UUID replacedByVersionId) {
+        this.status = TimetableStatus.ARCHIVED;
+        this.archivedBy = adminIdentifier;
+        this.archivedAt = now;
+        this.archiveReason = reason != null && !reason.isBlank() ? reason.trim() : null;
+        if (replacedByVersionId != null) {
+            this.replacedByVersionId = replacedByVersionId;
+        }
     }
 }

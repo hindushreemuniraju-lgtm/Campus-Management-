@@ -37,6 +37,7 @@ import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.InvalidCsrfTokenException;
 import org.springframework.security.web.csrf.MissingCsrfTokenException;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -60,6 +61,9 @@ public class SecurityConfig {
     @Value("${smartcampus.session.absolute-max-lifetime-minutes:480}")
     private long absoluteMaxLifetimeMinutes;
 
+    @Value("${server.servlet.session.timeout:60m}")
+    private Duration sessionInactivityTimeout;
+
     @Value("${smartcampus.session.max-concurrent-sessions:5}")
     private int maxConcurrentSessions;
 
@@ -68,6 +72,9 @@ public class SecurityConfig {
 
     @Value("${server.servlet.session.cookie.secure:false}")
     private boolean cookieSecure;
+
+    @Value("${smartcampus.security.frame-ancestors:'self' http://localhost:5173}")
+    private String frameAncestors;
 
     @Bean
     public HttpSessionEventPublisher httpSessionEventPublisher() {
@@ -125,6 +132,7 @@ public class SecurityConfig {
         AbsoluteSessionLifetimeFilter absoluteLifetimeFilter = new AbsoluteSessionLifetimeFilter(
                 clock,
                 Duration.ofMinutes(Math.max(5, absoluteMaxLifetimeMinutes)),
+                sessionInactivityTimeout != null ? sessionInactivityTimeout : Duration.ofMinutes(60),
                 objectMapper
         );
 
@@ -142,16 +150,26 @@ public class SecurityConfig {
                         .sessionRegistry(sessionRegistry)
                 )
                 .addFilterAfter(absoluteLifetimeFilter, SecurityContextHolderFilter.class)
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.sameOrigin())
+                        .referrerPolicy(ref -> ref.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .permissionsPolicyHeader(perm -> perm.policy("geolocation=(), microphone=(), camera=()"))
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(
+                                "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors " + frameAncestors
+                        ))
+                )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/v1/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/activate",
+                                "/api/v1/auth/activation/resend",
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated()
                 )

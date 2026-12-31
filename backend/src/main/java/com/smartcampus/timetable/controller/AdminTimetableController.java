@@ -2,10 +2,16 @@ package com.smartcampus.timetable.controller;
 
 import com.smartcampus.common.api.ApiResponse;
 import com.smartcampus.security.SmartCampusUserDetails;
+import com.smartcampus.timetable.domain.ClassType;
 import com.smartcampus.timetable.domain.PeriodType;
 import com.smartcampus.timetable.domain.TimetableStatus;
+import com.smartcampus.timetable.dto.IntelligentImportDtos.ActivityPolicyDto;
+import com.smartcampus.timetable.dto.IntelligentImportDtos.UpdateActivityPolicyRequest;
+import com.smartcampus.timetable.dto.TimetableDtos.ArchiveTimetableRequest;
 import com.smartcampus.timetable.dto.TimetableDtos.ConfirmTimetableUploadRequest;
+import com.smartcampus.timetable.dto.TimetableDtos.CreateReplacementDraftRequest;
 import com.smartcampus.timetable.dto.TimetableDtos.CreateTimetableRequest;
+import com.smartcampus.timetable.dto.TimetableDtos.PublishTimetableRequest;
 import com.smartcampus.timetable.dto.TimetableDtos.ScheduleSlotDto;
 import com.smartcampus.timetable.dto.TimetableDtos.TimetableDetailDto;
 import com.smartcampus.timetable.dto.TimetableDtos.TimetableEntryDto;
@@ -13,6 +19,7 @@ import com.smartcampus.timetable.dto.TimetableDtos.TimetableOverviewDto;
 import com.smartcampus.timetable.dto.TimetableDtos.TimetableSummaryDto;
 import com.smartcampus.timetable.dto.TimetableDtos.TimetableUploadPreviewDto;
 import com.smartcampus.timetable.dto.TimetableDtos.TimetableValidationResultDto;
+import com.smartcampus.timetable.dto.TimetableDtos.UpdateDraftMetadataRequest;
 import com.smartcampus.timetable.dto.TimetableDtos.UpsertEntryRequest;
 import com.smartcampus.timetable.service.PortalTimetableService;
 import com.smartcampus.timetable.service.TimetableImportService;
@@ -69,6 +76,21 @@ public class AdminTimetableController {
         return ResponseEntity.ok(ApiResponse.ok(managementService.getOverview(), clock.instant()));
     }
 
+    @GetMapping("/activity-policies")
+    public ResponseEntity<ApiResponse<List<ActivityPolicyDto>>> listActivityPolicies() {
+        return ResponseEntity.ok(ApiResponse.ok(managementService.listActivityPolicies(), clock.instant()));
+    }
+
+    @PatchMapping("/activity-policies/{classType}")
+    public ResponseEntity<ApiResponse<ActivityPolicyDto>> updateActivityPolicy(
+            @PathVariable ClassType classType,
+            @Valid @RequestBody UpdateActivityPolicyRequest req,
+            @AuthenticationPrincipal SmartCampusUserDetails admin
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                managementService.updateActivityPolicy(classType, req, admin.getUsername()), clock.instant()));
+    }
+
     @GetMapping
     public ResponseEntity<ApiResponse<Page<TimetableSummaryDto>>> list(
             @RequestParam(required = false) UUID academicYearId,
@@ -97,6 +119,59 @@ public class AdminTimetableController {
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<TimetableDetailDto>> detail(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.ok(managementService.getDetail(id), clock.instant()));
+    }
+
+    @PatchMapping("/{id}")
+    public ResponseEntity<ApiResponse<TimetableSummaryDto>> updateDraftMetadata(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateDraftMetadataRequest req,
+            @AuthenticationPrincipal SmartCampusUserDetails admin
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                managementService.updateDraftMetadata(id, req, admin.getUsername()), clock.instant()));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteDraft(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal SmartCampusUserDetails admin
+    ) {
+        managementService.deleteDraft(id, admin.getUsername());
+        return ResponseEntity.ok(ApiResponse.ok(null, clock.instant()));
+    }
+
+    @GetMapping("/{id}/versions")
+    public ResponseEntity<ApiResponse<List<TimetableSummaryDto>>> versions(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.ok(managementService.listVersionHistory(id), clock.instant()));
+    }
+
+    @PostMapping("/{id}/archive")
+    public ResponseEntity<ApiResponse<TimetableSummaryDto>> archive(
+            @PathVariable UUID id,
+            @RequestBody(required = false) ArchiveTimetableRequest req,
+            @AuthenticationPrincipal SmartCampusUserDetails admin
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                managementService.archive(id, req, admin.getUsername()), clock.instant()));
+    }
+
+    @PostMapping("/{id}/create-replacement-draft")
+    public ResponseEntity<ApiResponse<TimetableSummaryDto>> createReplacementDraft(
+            @PathVariable UUID id,
+            @RequestBody(required = false) CreateReplacementDraftRequest req,
+            @AuthenticationPrincipal SmartCampusUserDetails admin
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(managementService.createReplacementDraft(id, req, admin.getUsername()), clock.instant()));
+    }
+
+    @DeleteMapping("/upload-batches/{batchId}")
+    public ResponseEntity<ApiResponse<Void>> discardUploadBatch(
+            @PathVariable UUID batchId,
+            @AuthenticationPrincipal SmartCampusUserDetails admin
+    ) {
+        managementService.discardUploadBatch(batchId, admin.getUsername());
+        return ResponseEntity.ok(ApiResponse.ok(null, clock.instant()));
     }
 
     @PostMapping("/{id}/entries")
@@ -138,9 +213,10 @@ public class AdminTimetableController {
     @PostMapping("/{id}/publish")
     public ResponseEntity<ApiResponse<TimetableSummaryDto>> publish(
             @PathVariable UUID id,
+            @RequestBody(required = false) PublishTimetableRequest req,
             @AuthenticationPrincipal SmartCampusUserDetails admin
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(managementService.publish(id, admin.getUsername()), clock.instant()));
+        return ResponseEntity.ok(ApiResponse.ok(managementService.publish(id, req, admin.getUsername()), clock.instant()));
     }
 
     @PostMapping(value = "/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -218,7 +294,8 @@ public class AdminTimetableController {
                         e.startTime(), e.endTime(), e.subjectCode(), e.subjectName(),
                         e.classType(), e.roomCode(), e.roomName(), "", e.teacherName(),
                         e.facultyId(), sum.departmentCode(), sum.semesterNumber(),
-                        sum.sectionName(), false, false))
+                        sum.sectionName(), false, false, false, null, null, null, null,
+                        e.coFacultyLabels(), e.blockStartTime(), e.blockEndTime()))
                 .toList();
     }
 }

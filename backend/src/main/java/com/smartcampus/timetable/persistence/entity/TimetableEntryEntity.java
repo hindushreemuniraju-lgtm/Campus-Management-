@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -51,8 +52,8 @@ public class TimetableEntryEntity extends BaseAuditableEntity {
     @JoinColumn(name = "subject_id", nullable = false)
     private SubjectEntity subject;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "faculty_assignment_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "faculty_assignment_id", nullable = true)
     private FacultyAssignmentEntity facultyAssignment;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -65,6 +66,21 @@ public class TimetableEntryEntity extends BaseAuditableEntity {
 
     @Column(name = "notes", length = 255)
     private String notes;
+
+    @Column(name = "faculty_exempt_confirmed_by", length = 64)
+    private String facultyExemptConfirmedBy;
+
+    @Column(name = "faculty_exempt_confirmed_at")
+    private Instant facultyExemptConfirmedAt;
+
+    @Column(name = "span_group_id")
+    private UUID spanGroupId;
+
+    @Column(name = "block_start_time")
+    private LocalTime blockStartTime;
+
+    @Column(name = "block_end_time")
+    private LocalTime blockEndTime;
 
     protected TimetableEntryEntity() {
     }
@@ -106,6 +122,27 @@ public class TimetableEntryEntity extends BaseAuditableEntity {
     public ClassroomEntity getClassroom() { return classroom; }
     public ClassType getClassType() { return classType; }
     public String getNotes() { return notes; }
+    public String getFacultyExemptConfirmedBy() { return facultyExemptConfirmedBy; }
+    public Instant getFacultyExemptConfirmedAt() { return facultyExemptConfirmedAt; }
+    public UUID getSpanGroupId() { return spanGroupId; }
+    public LocalTime getBlockStartTime() { return blockStartTime; }
+    public LocalTime getBlockEndTime() { return blockEndTime; }
+
+    public void confirmFacultyExemption(String confirmedBy, Instant confirmedAt) {
+        this.facultyExemptConfirmedBy = confirmedBy;
+        this.facultyExemptConfirmedAt = confirmedAt;
+    }
+
+    public void clearFacultyExemption() {
+        this.facultyExemptConfirmedBy = null;
+        this.facultyExemptConfirmedAt = null;
+    }
+
+    public void setBlockTiming(UUID spanGroupId, LocalTime blockStartTime, LocalTime blockEndTime) {
+        this.spanGroupId = spanGroupId;
+        this.blockStartTime = blockStartTime;
+        this.blockEndTime = blockEndTime;
+    }
 
     public void updateSlot(
             DayOfWeek dayOfWeek,

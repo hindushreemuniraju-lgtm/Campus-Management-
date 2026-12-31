@@ -1,0 +1,11 @@
+faculty_id,first_name,last_name,email,mobile_number,department_code,designation,joining_date
+FAC901,Aarav,Menon,aarav.menon@smartcampus.edu,+919845000901,CSE,Professor,2024-08-01
+FAC902,Meera,Nair,meera.nair@smartcampus.edu,+919845000902,CSE,Assistant Professor,2025-01-15
+FAC903,Rohan,Kulkarni,rohan.kulkarni@smartcampus.edu,+919845000903,CSE,Associate Professor,2023-07-10
+FAC904,Divya,Deshmukh,divya.deshmukh@smartcampus.edu,+919845000904,CSE,Assistant Professor,2024-09-01
+FAC905,Karthik,Bhat,karthik.bhat@smartcampus.edu,+919845000905,CSE,Assistant Professor,2025-02-01
+FAC906,Sneha,Rao,sneha.rao@smartcampus.edu,+919845000906,ECE,Associate Professor,2022-08-15
+FAC907,Vikram,Joshi,vikram.joshi@smartcampus.edu,+919845000907,ECE,Assistant Professor,2024-01-10
+FAC908,Ananya,Iyer,ananya.iyer@smartcampus.edu,+919845000908,ISE,Professor,2021-06-01
+FAC909,Nikhil,Verma,nikhil.verma@smartcampus.edu,+919845000909,ISE,Assistant Professor,2025-03-01
+FAC910,Priyanka,Shetty,priyanka.shetty@smartcampus.edu,+919845000910,CSE,Lecturer,2025-07-01

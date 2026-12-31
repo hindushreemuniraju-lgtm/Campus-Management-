@@ -3,6 +3,7 @@ import { Archive, CheckCircle2, Play, Plus, RefreshCw, ShieldCheck } from 'lucid
 import { AuthenticatedShell } from '../../components/layout/AuthenticatedShell';
 import { ADMIN_NAV_ITEMS } from '../../components/layout/roleNavItems';
 import { useAuth } from '../../context/authContextValue';
+import { todayLocalIsoDate } from '../../utils/calendarDate';
 import { apiRequest } from '../../services/apiClient';
 import type {
   AbsentHandlingPolicy,
@@ -52,7 +53,7 @@ export function AdminAssessmentPoliciesPage() {
   const [maxInternalMarks, setMaxInternalMarks] = useState('50');
   const [minimumPassMarks, setMinimumPassMarks] = useState('');
   const [absentHandling, setAbsentHandling] = useState<AbsentHandlingPolicy>('TREAT_AS_ZERO_IN_AGGREGATE');
-  const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [effectiveFrom, setEffectiveFrom] = useState(() => todayLocalIsoDate());
   const [components, setComponents] = useState<ComponentDraft[]>([
     { componentCode: 'IA1', componentName: 'Internal Assessment 1', componentType: 'INTERNAL_TEST', maxRawMarks: '30', weightPercentage: '', convertedMaxMarks: '', requiredComponent: true },
     { componentCode: 'IA2', componentName: 'Internal Assessment 2', componentType: 'INTERNAL_TEST', maxRawMarks: '30', weightPercentage: '', convertedMaxMarks: '', requiredComponent: true },

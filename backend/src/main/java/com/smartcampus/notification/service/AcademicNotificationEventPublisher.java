@@ -24,9 +24,12 @@ import com.smartcampus.student.persistence.repository.StudentJpaRepository;
 import com.smartcampus.student.persistence.repository.StudentParentJpaRepository;
 import com.smartcampus.teacher.persistence.entity.TeacherEntity;
 import com.smartcampus.teacher.persistence.repository.TeacherJpaRepository;
+import com.smartcampus.timetable.persistence.entity.ClassAdjustmentRequestEntity;
 import com.smartcampus.timetable.persistence.entity.TimetableEntryEntity;
 import com.smartcampus.timetable.persistence.entity.TimetableVersionEntity;
 import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -61,6 +64,7 @@ public class AcademicNotificationEventPublisher {
     private final StudentEnrollmentJpaRepository enrollmentRepository;
     private final AttendanceRecordJpaRepository attendanceRecordRepository;
     private final String institutionContact;
+    private final String frontendBaseUrl;
     private final BigDecimal vtuMinPercentage;
 
     public AcademicNotificationEventPublisher(
@@ -72,6 +76,7 @@ public class AcademicNotificationEventPublisher {
             StudentEnrollmentJpaRepository enrollmentRepository,
             AttendanceRecordJpaRepository attendanceRecordRepository,
             @Value("${smartcampus.notifications.institution-contact:Academic Office}") String institutionContact,
+            @Value("${smartcampus.notifications.frontend-base-url:http://localhost:5173}") String frontendBaseUrl,
             @Value("${smartcampus.attendance.minimum-percentage:85}") BigDecimal vtuMinPercentage
     ) {
         this.outboxService = outboxService;
@@ -82,33 +87,114 @@ public class AcademicNotificationEventPublisher {
         this.enrollmentRepository = enrollmentRepository;
         this.attendanceRecordRepository = attendanceRecordRepository;
         this.institutionContact = institutionContact;
+        this.frontendBaseUrl = frontendBaseUrl.endsWith("/") ? frontendBaseUrl.substring(0, frontendBaseUrl.length() - 1) : frontendBaseUrl;
         this.vtuMinPercentage = vtuMinPercentage;
     }
 
     @Transactional(propagation = Propagation.REQUIRED)
     public void publishAccountInvitation(UserEntity user, Instant expiresAt) {
+        publishAccountInvitation(user, expiresAt, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishAccountInvitation(UserEntity user, Instant expiresAt, String rawToken) {
+        enqueueActivationEmail(
+                user,
+                expiresAt,
+                rawToken,
+                "INVITE:" + user.getId() + ":" + expiresAt.toEpochMilli() + ":" + UUID.randomUUID().toString().substring(0, 6),
+                "Activate your SmartCampus account",
+                "ACCOUNT_INVITATION_EMAIL"
+        );
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishAccountActivationReminder(UserEntity user, Instant expiresAt, String rawToken, int reminderDay) {
+        enqueueActivationEmail(
+                user,
+                expiresAt,
+                rawToken,
+                "REMIND" + reminderDay + ":" + user.getId(),
+                "Reminder: Activate your SmartCampus account",
+                "ACCOUNT_ACTIVATION_REMINDER_" + reminderDay + "D"
+        );
+    }
+
+    private void enqueueActivationEmail(
+            UserEntity user,
+            Instant expiresAt,
+            String rawToken,
+            String dedupKey,
+            String subject,
+            String templateKey
+    ) {
         String email = resolveUserEmail(user);
         if (email == null || email.isBlank()) {
             return;
         }
+        String recipientName = resolveUserDisplayName(user);
+        String identifier = user.getLoginIdentifier();
+        String expiresAtIst = IST_FORMATTER.format(expiresAt);
+        String activationUrl = frontendBaseUrl + "/activate?identifier="
+                + URLEncoder.encode(identifier, StandardCharsets.UTF_8)
+                + (rawToken != null && !rawToken.isBlank()
+                ? "&token=" + URLEncoder.encode(rawToken, StandardCharsets.UTF_8)
+                : "");
+
+        String htmlBody = buildBrandedActivationHtml(recipientName, identifier, activationUrl, expiresAtIst);
+
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("identifier", user.getLoginIdentifier());
-        payload.put("expiresAtIst", IST_FORMATTER.format(expiresAt));
-        payload.put("templateKey", "ACCOUNT_INVITATION_EMAIL");
+        payload.put("recipientName", recipientName);
+        payload.put("identifier", identifier);
+        payload.put("expiresAtIst", expiresAtIst);
+        payload.put("templateKey", templateKey);
+        payload.put("activationUrl", activationUrl);
+        payload.put("htmlBody", htmlBody);
 
         outboxService.enqueue(
                 NotificationEventType.ACCOUNT_INVITATION,
                 NotificationChannel.EMAIL,
-                "INVITE:" + user.getId() + ":" + expiresAt.toEpochMilli(),
+                dedupKey,
                 user.getId(),
                 email,
                 RecipientType.USER,
-                "Activate your SmartCampus account",
+                subject,
                 payload,
                 "USER_ACCOUNT",
                 user.getId(),
                 expiresAt
         );
+    }
+
+    private String buildBrandedActivationHtml(
+            String recipientName,
+            String identifier,
+            String activationUrl,
+            String expiresAtIst
+    ) {
+        String safeName = escapeHtml(recipientName);
+        String safeId = escapeHtml(identifier);
+        String safeUrl = escapeHtml(activationUrl);
+        String safeExpiry = escapeHtml(expiresAtIst);
+        return "<div style=\"font-family:Inter,Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a\">"
+                + "<div style=\"border-bottom:2px solid #0f766e;padding-bottom:12px;margin-bottom:20px\">"
+                + "<h2 style=\"margin:0;color:#0f766e\">SmartCampus — Account Activation</h2>"
+                + "<p style=\"margin:4px 0 0;font-size:13px;color:#475569\">Your Campus. Connected.</p>"
+                + "</div>"
+                + "<p>Hello <strong>" + safeName + "</strong>,</p>"
+                + "<p>Your SmartCampus account has been created in <code>PENDING_ACTIVATION</code> status for identifier <strong>" + safeId + "</strong>.</p>"
+                + "<p><a href=\"" + safeUrl + "\" style=\"display:inline-block;padding:10px 18px;background:#0f766e;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600\">Activate Your Account</a></p>"
+                + "<p style=\"font-size:13px;color:#475569\"><strong>Instructions:</strong> Open the secure link above, confirm your USN / Faculty ID (<strong>" + safeId + "</strong>), and set your permanent password. This one-time link expires on <strong>" + safeExpiry + "</strong>.</p>"
+                + "<p style=\"font-size:12px;color:#64748b\">Need help? Contact " + escapeHtml(institutionContact) + ".</p>"
+                + "</div>";
+    }
+
+    private String escapeHtml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     @Transactional(propagation = Propagation.REQUIRED)
@@ -278,6 +364,10 @@ public class AcademicNotificationEventPublisher {
 
     @Transactional(propagation = Propagation.REQUIRED)
     public void publishTimetablePublished(TimetableVersionEntity version, List<TimetableEntryEntity> entries) {
+        publishTimetablePublished(version, entries, Set.of());
+    }
+
+    public void publishTimetablePublished(TimetableVersionEntity version, List<TimetableEntryEntity> entries, Set<UUID> extraTeacherIds) {
         String label = version.getDepartment().getCode().value()
                 + " Sem " + version.getSemester().getSemesterNumber()
                 + " Sec " + version.getSection().getSectionName()
@@ -302,6 +392,9 @@ public class AcademicNotificationEventPublisher {
         }
 
         Set<UUID> teacherIds = new HashSet<>();
+        if (extraTeacherIds != null) {
+            teacherIds.addAll(extraTeacherIds);
+        }
         for (TimetableEntryEntity e : entries) {
             if (e.getFacultyAssignment() != null && e.getFacultyAssignment().getTeacher() != null) {
                 teacherIds.add(e.getFacultyAssignment().getTeacher().getId());
@@ -353,6 +446,128 @@ public class AcademicNotificationEventPublisher {
         }
     }
 
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishClassAdjustmentRequested(ClassAdjustmentRequestEntity req) {
+        List<UserEntity> recUsers = userRepository.findByTeacherIdIn(List.of(req.getReceivingTeacher().getId()));
+        String reqName = req.getRequestingTeacher().getFirstName() + " " + req.getRequestingTeacher().getLastName();
+        String subj = req.getSourceEntry().getSubject().getCode().value();
+        for (UserEntity u : recUsers) {
+            outboxService.enqueueInApp(
+                    NotificationEventType.CLASS_ADJUSTMENT_REQUESTED,
+                    "ADJ_REQ:" + req.getId() + ":" + u.getId(),
+                    u.getId(),
+                    "Class Adjustment Request (" + req.getAdjustmentType() + ")",
+                    reqName + " requested a " + req.getAdjustmentType().name().replace('_', ' ').toLowerCase()
+                            + " for " + subj + " on " + req.getSourceDate() + " (P" + req.getSourceEntry().getPeriod().getPeriodNumber() + ").",
+                    NotificationPriority.HIGH,
+                    "/teacher/adjustments",
+                    "CLASS_ADJUSTMENT",
+                    req.getId(),
+                    null
+            );
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishClassAdjustmentAccepted(ClassAdjustmentRequestEntity req) {
+        String subj = req.getSourceEntry().getSubject().getCode().value();
+        String msg = "Class adjustment (" + req.getAdjustmentType().name().replace('_', ' ').toLowerCase()
+                + ") for " + subj + " on " + req.getSourceDate() + " has been ACCEPTED.";
+        for (UserEntity u : userRepository.findByTeacherIdIn(
+                List.of(req.getRequestingTeacher().getId(), req.getReceivingTeacher().getId()))) {
+            outboxService.enqueueInApp(
+                    NotificationEventType.CLASS_ADJUSTMENT_ACCEPTED,
+                    "ADJ_ACC_TR:" + req.getId() + ":" + u.getId(),
+                    u.getId(),
+                    "Class Adjustment Accepted: " + subj,
+                    msg,
+                    NotificationPriority.NORMAL,
+                    "/teacher/timetable",
+                    "CLASS_ADJUSTMENT",
+                    req.getId(),
+                    null
+            );
+        }
+
+        UUID sectionId = req.getSourceEntry().getTimetableVersion().getSection().getId();
+        List<UUID> studentIds = enrollmentRepository.findEligibleRosterForSectionOnDate(sectionId, req.getSourceDate()).stream()
+                .map(e -> e.getStudent().getId())
+                .distinct()
+                .toList();
+        if (!studentIds.isEmpty()) {
+            String covName = req.getReceivingTeacher().getFirstName() + " " + req.getReceivingTeacher().getLastName();
+            String effSubj = req.getProposedSubject() != null ? req.getProposedSubject().getCode().value() : subj;
+            for (UserEntity su : userRepository.findByStudentIdIn(studentIds)) {
+                outboxService.enqueueInApp(
+                        NotificationEventType.TIMETABLE_UPDATED,
+                        "ADJ_ACC_ST:" + req.getId() + ":" + su.getId(),
+                        su.getId(),
+                        "Schedule Update (" + req.getSourceDate() + ")",
+                        "Period " + req.getSourceEntry().getPeriod().getPeriodNumber() + " on " + req.getSourceDate()
+                                + " updated: " + effSubj + " with " + covName + ".",
+                        NotificationPriority.NORMAL,
+                        "/student/timetable",
+                        "CLASS_ADJUSTMENT",
+                        req.getId(),
+                        null
+                );
+            }
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishClassAdjustmentRejected(ClassAdjustmentRequestEntity req) {
+        String subj = req.getSourceEntry().getSubject().getCode().value();
+        for (UserEntity u : userRepository.findByTeacherIdIn(List.of(req.getRequestingTeacher().getId()))) {
+            outboxService.enqueueInApp(
+                    NotificationEventType.CLASS_ADJUSTMENT_REJECTED,
+                    "ADJ_REJ:" + req.getId() + ":" + u.getId(),
+                    u.getId(),
+                    "Class Adjustment Rejected: " + subj,
+                    "Your " + req.getAdjustmentType().name().replace('_', ' ').toLowerCase()
+                            + " request for " + subj + " on " + req.getSourceDate() + " was rejected.",
+                    NotificationPriority.NORMAL,
+                    "/teacher/adjustments",
+                    "CLASS_ADJUSTMENT",
+                    req.getId(),
+                    null
+            );
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void publishClassAdjustmentCancelled(ClassAdjustmentRequestEntity req) {
+        String subj = req.getSourceEntry().getSubject().getCode().value();
+        for (UserEntity u : userRepository.findByTeacherIdIn(List.of(req.getReceivingTeacher().getId()))) {
+            outboxService.enqueueInApp(
+                    NotificationEventType.CLASS_ADJUSTMENT_CANCELLED,
+                    "ADJ_CAN:" + req.getId() + ":" + u.getId(),
+                    u.getId(),
+                    "Class Adjustment Withdrawn: " + subj,
+                    "The pending class adjustment request for " + subj + " on " + req.getSourceDate() + " was withdrawn.",
+                    NotificationPriority.LOW,
+                    "/teacher/adjustments",
+                    "CLASS_ADJUSTMENT",
+                    req.getId(),
+                    null
+            );
+        }
+    }
+
+    private String resolveUserDisplayName(UserEntity user) {
+        if (user.getStudentId() != null) {
+            return studentRepository.findById(user.getStudentId())
+                    .map(s -> (s.getFirstName() + " " + s.getLastName()).trim())
+                    .orElse(user.getLoginIdentifier());
+        }
+        if (user.getTeacherId() != null) {
+            return teacherRepository.findById(user.getTeacherId())
+                    .map(t -> (t.getFirstName() + " " + t.getLastName()).trim())
+                    .orElse(user.getLoginIdentifier());
+        }
+        return user.getLoginIdentifier();
+    }
+
     private String resolveUserEmail(UserEntity user) {
         if (user.getStudentId() != null) {
             return studentRepository.findById(user.getStudentId())
@@ -364,6 +579,6 @@ public class AcademicNotificationEventPublisher {
                     .map(t -> t.getEmail() != null ? t.getEmail().value() : null)
                     .orElse(null);
         }
-        return null;
+        return user.getEmail();
     }
 }

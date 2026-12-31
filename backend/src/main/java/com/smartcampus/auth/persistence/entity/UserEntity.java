@@ -48,6 +48,9 @@ public class UserEntity extends BaseAuditableEntity {
     @Column(name = "teacher_id", unique = true)
     private UUID teacherId;
 
+    @Column(name = "email", length = 160)
+    private String email;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -111,6 +114,18 @@ public class UserEntity extends BaseAuditableEntity {
 
     public UUID getTeacherId() {
         return teacherId;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = (email == null || email.isBlank()) ? null : email.trim().toLowerCase();
+    }
+
+    public boolean hasRole(com.smartcampus.common.domain.UserRole role) {
+        return roles.stream().anyMatch(r -> r.getName() == role);
     }
 
     public Instant getLastLoginAt() {

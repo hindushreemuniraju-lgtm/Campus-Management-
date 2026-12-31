@@ -1,7 +1,12 @@
 package com.smartcampus.notification.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartcampus.attendance.persistence.entity.AttendanceRecordEntity;
 import com.smartcampus.attendance.persistence.repository.AttendanceRecordJpaRepository;
+import com.smartcampus.auth.domain.AccountStatus;
+import com.smartcampus.auth.persistence.entity.UserEntity;
+import com.smartcampus.auth.persistence.repository.UserJpaRepository;
 import com.smartcampus.common.domain.AttendanceStatus;
 import com.smartcampus.notification.domain.DeliveryStatus;
 import com.smartcampus.notification.domain.NotificationEventType;
@@ -16,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,6 +43,8 @@ public class NotificationOutboxWorker {
     private final NotificationProviderFactory providerFactory;
     private final NotificationPreferenceService preferenceService;
     private final AttendanceRecordJpaRepository attendanceRecordRepository;
+    private final UserJpaRepository userRepository;
+    private final ObjectMapper objectMapper;
     private final TransactionTemplate txTemplate;
     private final Clock clock;
     private final boolean workerEnabled;
@@ -50,6 +58,8 @@ public class NotificationOutboxWorker {
             NotificationProviderFactory providerFactory,
             NotificationPreferenceService preferenceService,
             AttendanceRecordJpaRepository attendanceRecordRepository,
+            UserJpaRepository userRepository,
+            ObjectMapper objectMapper,
             PlatformTransactionManager txManager,
             Clock clock,
             @Value("${smartcampus.notifications.outbox.worker-enabled:true}") boolean workerEnabled,
@@ -61,6 +71,8 @@ public class NotificationOutboxWorker {
         this.providerFactory = providerFactory;
         this.preferenceService = preferenceService;
         this.attendanceRecordRepository = attendanceRecordRepository;
+        this.userRepository = userRepository;
+        this.objectMapper = objectMapper;
         this.txTemplate = new TransactionTemplate(txManager);
         this.clock = clock;
         this.workerEnabled = workerEnabled;
@@ -149,21 +161,48 @@ public class NotificationOutboxWorker {
 
             if (finalResult.status() == DeliveryStatus.DELIVERED || finalResult.status() == DeliveryStatus.ACCEPTED) {
                 current.markDelivered(finalResult.status(), finalResult.providerMessageId(), now);
+                purgeSensitiveTokenIfInvitation(current);
             } else if (finalResult.status() == DeliveryStatus.SKIPPED) {
                 current.markSkipped(finalResult.errorMessage(), now);
+                purgeSensitiveTokenIfInvitation(current);
             } else if (finalResult.retryable() && attemptNum < current.getMaxAttempts()) {
                 current.scheduleRetry(finalResult.errorMessage(), computeNextRetry(now, attemptNum));
             } else {
                 current.markPermanentFailure(finalResult.errorMessage(), now);
+                purgeSensitiveTokenIfInvitation(current);
             }
             outboxRepository.save(current);
         });
         return true;
     }
 
+    private void purgeSensitiveTokenIfInvitation(NotificationOutboxEntity current) {
+        if (current.getEventType() != NotificationEventType.ACCOUNT_INVITATION || current.getPayloadJson() == null) {
+            return;
+        }
+        try {
+            Map<String, Object> map = objectMapper.readValue(
+                    current.getPayloadJson(), new TypeReference<Map<String, Object>>() {});
+            if (map.containsKey("activationUrl") || map.containsKey("rawToken")) {
+                map.put("activationUrl", "[PURGED_AFTER_DELIVERY]");
+                map.remove("rawToken");
+                map.remove("htmlBody");
+                current.purgeSensitivePayload(objectMapper.writeValueAsString(map));
+            }
+        } catch (Exception ignored) {
+            // Keep existing payload if non-JSON
+        }
+    }
+
     private DeliveryResult evaluatePreconditions(NotificationOutboxEntity outbox, Instant now) {
         if (outbox.getExpiresAt() != null && !now.isBefore(outbox.getExpiresAt())) {
             return DeliveryResult.skipped("Notification expired prior to delivery");
+        }
+        if (outbox.getEventType() == NotificationEventType.ACCOUNT_INVITATION && outbox.getRecipientUserId() != null) {
+            UserEntity targetUser = userRepository.findById(outbox.getRecipientUserId()).orElse(null);
+            if (targetUser == null || targetUser.getAccountStatus() != AccountStatus.PENDING_ACTIVATION) {
+                return DeliveryResult.skipped("Account is already activated or disabled; invitation/reminder cancelled");
+            }
         }
         if (!outbox.isMandatorySecurity() && outbox.getRecipientUserId() != null) {
             boolean enabled = preferenceService.isChannelEnabled(

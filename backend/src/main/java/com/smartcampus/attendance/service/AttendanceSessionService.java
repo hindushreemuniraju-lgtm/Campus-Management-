@@ -21,8 +21,10 @@ import com.smartcampus.student.persistence.entity.StudentEnrollmentEntity;
 import com.smartcampus.student.persistence.repository.StudentEnrollmentJpaRepository;
 import com.smartcampus.timetable.domain.PeriodType;
 import com.smartcampus.timetable.domain.TimetableStatus;
+import com.smartcampus.timetable.persistence.entity.TimetableDateOverrideEntity;
 import com.smartcampus.timetable.persistence.entity.TimetableEntryEntity;
 import com.smartcampus.timetable.persistence.entity.TimetableVersionEntity;
+import com.smartcampus.timetable.persistence.repository.TimetableDateOverrideJpaRepository;
 import com.smartcampus.timetable.persistence.repository.TimetableEntryJpaRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -55,6 +57,7 @@ public class AttendanceSessionService {
     private final AttendanceSessionJpaRepository sessionRepository;
     private final AttendanceRecordJpaRepository recordRepository;
     private final TimetableEntryJpaRepository timetableEntryRepository;
+    private final TimetableDateOverrideJpaRepository overrideRepository;
     private final StudentEnrollmentJpaRepository enrollmentRepository;
     private final AuthAuditService auditService;
     private final AcademicNotificationEventPublisher eventPublisher;
@@ -66,6 +69,7 @@ public class AttendanceSessionService {
             AttendanceSessionJpaRepository sessionRepository,
             AttendanceRecordJpaRepository recordRepository,
             TimetableEntryJpaRepository timetableEntryRepository,
+            TimetableDateOverrideJpaRepository overrideRepository,
             StudentEnrollmentJpaRepository enrollmentRepository,
             AuthAuditService auditService,
             AcademicNotificationEventPublisher eventPublisher,
@@ -76,6 +80,7 @@ public class AttendanceSessionService {
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.timetableEntryRepository = timetableEntryRepository;
+        this.overrideRepository = overrideRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
@@ -100,39 +105,92 @@ public class AttendanceSessionService {
 
         List<TimetableEntryEntity> entries = timetableEntryRepository
                 .findPublishedForTeacherInDateRange(teacherId, targetDate, targetDate);
+        List<TimetableDateOverrideEntity> teacherOverrides = overrideRepository
+                .findActiveForEffectiveTeacherOnDate(teacherId, targetDate);
+        Map<UUID, TimetableDateOverrideEntity> overrideByEntryId = new HashMap<>();
+        for (TimetableDateOverrideEntity ov : teacherOverrides) {
+            overrideByEntryId.put(ov.getOriginalEntry().getId(), ov);
+        }
 
-        return entries.stream()
-                .filter(e -> e.getDayOfWeek() == targetDate.getDayOfWeek())
-                .filter(e -> e.getPeriod().getPeriodType() == PeriodType.TEACHING)
-                .filter(e -> !targetDate.equals(today) || !nowTime.isBefore(e.getStartTime()))
-                .map(e -> {
-                    TimetableVersionEntity tv = e.getTimetableVersion();
-                    int rosterCount = enrollmentRepository
-                            .findEligibleRosterForSectionOnDate(tv.getSection().getId(), targetDate).size();
-                    AttendanceSessionEntity existing = sessionRepository
-                            .findByTimetableEntryIdAndClassDate(e.getId(), targetDate)
-                            .orElse(null);
-                    return new EligibleClassDto(
-                            e.getId(),
-                            tv.getId(),
-                            targetDate,
-                            e.getDayOfWeek(),
-                            e.getPeriod().getPeriodNumber(),
-                            e.getPeriod().getLabel(),
-                            e.getStartTime(),
-                            e.getEndTime(),
-                            tv.getDepartment().getCode().value(),
-                            tv.getSemester().getSemesterNumber(),
-                            tv.getSection().getSectionName(),
-                            e.getSubject().getCode().value(),
-                            e.getSubject().getName(),
-                            e.getClassroom().getRoomCode(),
-                            rosterCount,
-                            existing != null ? existing.getId() : null,
-                            existing != null ? existing.getSessionStatus() : null
-                    );
-                })
-                .toList();
+        List<EligibleClassDto> result = new java.util.ArrayList<>();
+        Set<UUID> seenEntryIds = new HashSet<>();
+
+        for (TimetableEntryEntity e : entries) {
+            if (e.getDayOfWeek() != targetDate.getDayOfWeek() || e.getPeriod().getPeriodType() != PeriodType.TEACHING) {
+                continue;
+            }
+            TimetableDateOverrideEntity ov = overrideRepository
+                    .findByOriginalEntryIdAndOverrideDateAndActiveTrue(e.getId(), targetDate)
+                    .orElse(null);
+            if (ov != null && !ov.getEffectiveTeacher().getId().equals(teacherId)) {
+                continue;
+            }
+            LocalTime start = ov != null ? ov.getEffectiveStartTime() : e.getStartTime();
+            LocalTime end = ov != null ? ov.getEffectiveEndTime() : e.getEndTime();
+            if (targetDate.equals(today) && nowTime.isBefore(start)) {
+                continue;
+            }
+            seenEntryIds.add(e.getId());
+            TimetableVersionEntity tv = e.getTimetableVersion();
+            int rosterCount = enrollmentRepository
+                    .findEligibleRosterForSectionOnDate(tv.getSection().getId(), targetDate).size();
+            AttendanceSessionEntity existing = sessionRepository
+                    .findByTimetableEntryIdAndClassDate(e.getId(), targetDate)
+                    .orElse(null);
+            result.add(new EligibleClassDto(
+                    e.getId(),
+                    tv.getId(),
+                    targetDate,
+                    e.getDayOfWeek(),
+                    ov != null ? ov.getEffectivePeriod().getPeriodNumber() : e.getPeriod().getPeriodNumber(),
+                    ov != null ? ov.getEffectivePeriod().getLabel() : e.getPeriod().getLabel(),
+                    start,
+                    end,
+                    tv.getDepartment().getCode().value(),
+                    tv.getSemester().getSemesterNumber(),
+                    tv.getSection().getSectionName(),
+                    ov != null ? ov.getEffectiveSubject().getCode().value() : e.getSubject().getCode().value(),
+                    ov != null ? ov.getEffectiveSubject().getName() : e.getSubject().getName(),
+                    ov != null ? ov.getEffectiveClassroom().getRoomCode() : e.getClassroom().getRoomCode(),
+                    rosterCount,
+                    existing != null ? existing.getId() : null,
+                    existing != null ? existing.getSessionStatus() : null
+            ));
+        }
+
+        // Add incoming covered/exchanged/substituted classes for this teacher
+        for (TimetableDateOverrideEntity ov : teacherOverrides) {
+            TimetableEntryEntity e = ov.getOriginalEntry();
+            if (seenEntryIds.contains(e.getId())) continue;
+            if (targetDate.equals(today) && nowTime.isBefore(ov.getEffectiveStartTime())) continue;
+            TimetableVersionEntity tv = e.getTimetableVersion();
+            int rosterCount = enrollmentRepository
+                    .findEligibleRosterForSectionOnDate(tv.getSection().getId(), targetDate).size();
+            AttendanceSessionEntity existing = sessionRepository
+                    .findByTimetableEntryIdAndClassDate(e.getId(), targetDate)
+                    .orElse(null);
+            result.add(new EligibleClassDto(
+                    e.getId(),
+                    tv.getId(),
+                    targetDate,
+                    ov.getOverrideDate().getDayOfWeek(),
+                    ov.getEffectivePeriod().getPeriodNumber(),
+                    ov.getEffectivePeriod().getLabel(),
+                    ov.getEffectiveStartTime(),
+                    ov.getEffectiveEndTime(),
+                    tv.getDepartment().getCode().value(),
+                    tv.getSemester().getSemesterNumber(),
+                    tv.getSection().getSectionName(),
+                    ov.getEffectiveSubject().getCode().value(),
+                    ov.getEffectiveSubject().getName(),
+                    ov.getEffectiveClassroom().getRoomCode(),
+                    rosterCount,
+                    existing != null ? existing.getId() : null,
+                    existing != null ? existing.getSessionStatus() : null
+            ));
+        }
+
+        return result;
     }
 
     @Transactional
@@ -144,7 +202,10 @@ public class AttendanceSessionService {
         TimetableEntryEntity entry = timetableEntryRepository.findById(req.timetableEntryId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Timetable entry not found"));
 
-        validateTimetableEligibility(entry, req.classDate(), teacherId);
+        TimetableDateOverrideEntity ov = overrideRepository
+                .findByOriginalEntryIdAndOverrideDateAndActiveTrue(entry.getId(), req.classDate())
+                .orElse(null);
+        validateTimetableEligibility(entry, ov, req.classDate(), teacherId);
 
         AttendanceSessionEntity existing = sessionRepository
                 .findByTimetableEntryIdAndClassDate(entry.getId(), req.classDate())
@@ -168,11 +229,12 @@ public class AttendanceSessionService {
                 tv.getDepartment(),
                 tv.getSemester(),
                 tv.getSection(),
-                entry.getSubject(),
-                entry.getFacultyAssignment(),
-                entry.getFacultyAssignment().getTeacher(),
-                entry.getStartTime(),
-                entry.getEndTime()
+                ov != null ? ov.getEffectiveSubject() : entry.getSubject(),
+                ov != null && ov.getEffectiveFacultyAssignment() != null
+                        ? ov.getEffectiveFacultyAssignment() : entry.getFacultyAssignment(),
+                ov != null ? ov.getEffectiveTeacher() : entry.getFacultyAssignment().getTeacher(),
+                ov != null ? ov.getEffectiveStartTime() : entry.getStartTime(),
+                ov != null ? ov.getEffectiveEndTime() : entry.getEndTime()
         ));
 
         for (StudentEnrollmentEntity en : roster) {
@@ -261,7 +323,10 @@ public class AttendanceSessionService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Attendance register was updated concurrently; refresh and retry");
         }
 
-        validateTimetableEligibility(session.getTimetableEntry(), session.getClassDate(), teacherId);
+        TimetableDateOverrideEntity ov = overrideRepository
+                .findByOriginalEntryIdAndOverrideDateAndActiveTrue(session.getTimetableEntry().getId(), session.getClassDate())
+                .orElse(null);
+        validateTimetableEligibility(session.getTimetableEntry(), ov, session.getClassDate(), teacherId);
 
         List<AttendanceRecordEntity> records = recordRepository.findBySessionIdOrderByStudentUsnAsc(sessionId);
         applyMarks(records, req.marks(), true);
@@ -310,7 +375,12 @@ public class AttendanceSessionService {
         }
     }
 
-    private void validateTimetableEligibility(TimetableEntryEntity entry, LocalDate classDate, UUID teacherId) {
+    private void validateTimetableEligibility(
+            TimetableEntryEntity entry,
+            TimetableDateOverrideEntity ov,
+            LocalDate classDate,
+            UUID teacherId
+    ) {
         TimetableVersionEntity tv = entry.getTimetableVersion();
         if (tv.getStatus() != TimetableStatus.PUBLISHED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Attendance can only be marked for PUBLISHED timetables");
@@ -318,7 +388,12 @@ public class AttendanceSessionService {
         if (entry.getPeriod().getPeriodType() != PeriodType.TEACHING) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Attendance cannot be marked for break periods");
         }
-        if (!entry.getFacultyAssignment().getTeacher().getId().equals(teacherId)
+        if (ov != null) {
+            if (!ov.getEffectiveTeacher().getId().equals(teacherId)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "This session was reassigned via an accepted class adjustment; only the covering lecturer can mark attendance");
+            }
+        } else if (!entry.getFacultyAssignment().getTeacher().getId().equals(teacherId)
                 || !entry.getFacultyAssignment().isActive()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not the assigned active lecturer for this class");
         }
@@ -332,6 +407,7 @@ public class AttendanceSessionService {
         ZonedDateTime nowZoned = ZonedDateTime.now(clock).withZoneSameInstant(campusZone);
         LocalDate today = nowZoned.toLocalDate();
         LocalTime nowTime = nowZoned.toLocalTime();
+        LocalTime effectiveStart = ov != null ? ov.getEffectiveStartTime() : entry.getStartTime();
         if (classDate.isAfter(today)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Future class attendance cannot be marked");
         }
@@ -339,7 +415,7 @@ public class AttendanceSessionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Class date exceeds the configured " + allowLateInitialDays + "-day initial submission window");
         }
-        if (classDate.equals(today) && nowTime.isBefore(entry.getStartTime())) {
+        if (classDate.equals(today) && nowTime.isBefore(effectiveStart)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Attendance cannot be marked before the scheduled class start time");
         }
     }

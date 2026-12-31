@@ -1,7 +1,10 @@
 # Environment variables (never commit real secrets)
 .env
+.env.prod
+.env.staging
 .env.local
 .env.*.local
+certs/
 *.pem
 *.key
 *.p12
@@ -41,3 +44,9 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+backups/
+
+
+# Clean submission archives
+submission/

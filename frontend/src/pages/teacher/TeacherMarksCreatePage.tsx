@@ -4,6 +4,7 @@ import { ArrowLeft, Award } from 'lucide-react';
 import { AuthenticatedShell } from '../../components/layout/AuthenticatedShell';
 import { TEACHER_NAV_ITEMS } from '../../components/layout/roleNavItems';
 import { useAuth } from '../../context/authContextValue';
+import { todayLocalIsoDate } from '../../utils/calendarDate';
 import { apiRequest } from '../../services/apiClient';
 import type { AssessmentDetailDto, AssessmentPolicyDto } from '../../types/examination';
 
@@ -26,7 +27,7 @@ export function TeacherMarksCreatePage() {
   const [policy, setPolicy] = useState<AssessmentPolicyDto | null>(null);
   const [componentId, setComponentId] = useState('');
   const [assessmentTitle, setAssessmentTitle] = useState('');
-  const [assessmentDate, setAssessmentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [assessmentDate, setAssessmentDate] = useState(() => todayLocalIsoDate());
   const [maxMarks, setMaxMarks] = useState('30');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(true);

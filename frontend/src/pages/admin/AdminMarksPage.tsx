@@ -136,6 +136,7 @@ export function AdminMarksPage() {
           </>
         )}
 
+        {!loading && !error && (
         <div className="bento-card p-5 space-y-3">
           <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
             Assessments ({totalElements})
@@ -161,6 +162,7 @@ export function AdminMarksPage() {
           )}
           <PaginationBar page={page} totalPages={totalPages} totalElements={totalElements} onPageChange={setPage} />
         </div>
+        )}
 
         <div className="bento-card p-5 space-y-3">
           <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>

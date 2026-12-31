@@ -81,6 +81,7 @@ public class TimetableAliasEntity {
     public String getNormalizedAlias() { return normalizedAlias; }
     public UUID getTargetId() { return targetId; }
     public String getTargetLabel() { return targetLabel; }
+    public void setTargetLabel(String targetLabel) { this.targetLabel = targetLabel; }
     public UUID getDepartmentId() { return departmentId; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }

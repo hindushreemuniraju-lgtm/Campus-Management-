@@ -2,9 +2,11 @@ package com.smartcampus.notification.persistence.repository;
 
 import com.smartcampus.notification.domain.DeliveryStatus;
 import com.smartcampus.notification.domain.NotificationChannel;
+import com.smartcampus.notification.domain.NotificationEventType;
 import com.smartcampus.notification.persistence.entity.NotificationOutboxEntity;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,6 +59,20 @@ public interface NotificationOutboxJpaRepository extends JpaRepository<Notificat
     List<Object[]> countByChannelAndStatus();
 
     Page<NotificationOutboxEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    long countByEventTypeAndDeliveryStatus(NotificationEventType eventType, DeliveryStatus status);
+
+    List<NotificationOutboxEntity> findTop50ByEventTypeOrderByCreatedAtDesc(NotificationEventType eventType);
+
+    List<NotificationOutboxEntity> findByEventTypeAndDeliveryStatusIn(
+            NotificationEventType eventType,
+            Collection<DeliveryStatus> statuses
+    );
+
+    List<NotificationOutboxEntity> findByRecipientUserIdInAndEventTypeOrderByCreatedAtDesc(
+            Collection<UUID> recipientUserIds,
+            NotificationEventType eventType
+    );
 
     Page<NotificationOutboxEntity> findByChannelAndDeliveryStatusOrderByCreatedAtDesc(
             NotificationChannel channel, DeliveryStatus status, Pageable pageable);

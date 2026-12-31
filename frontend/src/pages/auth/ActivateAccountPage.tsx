@@ -1,15 +1,39 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, KeyRound, Loader2 } from 'lucide-react';
 import { apiRequest } from '../../services/apiClient';
 
 export function ActivateAccountPage() {
-  const [identifier, setIdentifier] = useState('');
-  const [token, setToken] = useState('');
+  const [searchParams] = useSearchParams();
+  const [identifier, setIdentifier] = useState(searchParams.get('identifier') ?? '');
+  const [token, setToken] = useState(searchParams.get('token') ?? '');
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+
+  async function handleResend() {
+    if (!identifier.trim()) {
+      setError('Enter your USN or Faculty ID first to request a new activation link.');
+      return;
+    }
+    setResending(true);
+    setError(null);
+    setResendMessage(null);
+    try {
+      const res = await apiRequest<{ message: string }>('/auth/activation/resend', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: identifier.trim() }),
+      });
+      setResendMessage(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend activation link.');
+    } finally {
+      setResending(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -55,13 +79,33 @@ export function ActivateAccountPage() {
           </div>
         )}
 
+        {resendMessage && (
+          <div
+            role="status"
+            className="rounded-xl p-3.5 text-sm"
+            style={{ backgroundColor: 'var(--status-info-soft)', color: 'var(--status-info)' }}
+          >
+            {resendMessage}
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
-            className="rounded-xl p-3.5 text-sm"
+            className="rounded-xl p-3.5 text-sm space-y-2"
             style={{ backgroundColor: 'var(--status-error-soft)', color: 'var(--status-error)' }}
           >
-            {error}
+            <p>{error}</p>
+            {error.toLowerCase().includes('expired') && (
+              <button
+                type="button"
+                disabled={resending}
+                onClick={() => void handleResend()}
+                className="text-xs font-semibold underline"
+              >
+                {resending ? 'Requesting...' : 'Resend New Activation Link'}
+              </button>
+            )}
           </div>
         )}
 
@@ -120,9 +164,20 @@ export function ActivateAccountPage() {
           </button>
         </form>
 
-        <Link to="/login" className="block text-center text-xs font-medium hover:underline" style={{ color: 'var(--text-secondary)' }}>
-          Back to Sign In
-        </Link>
+        <div className="flex items-center justify-between text-xs font-medium">
+          <button
+            type="button"
+            disabled={resending}
+            onClick={() => void handleResend()}
+            className="hover:underline"
+            style={{ color: 'var(--brand-primary)' }}
+          >
+            {resending ? 'Requesting...' : 'Resend Activation Link'}
+          </button>
+          <Link to="/login" className="hover:underline" style={{ color: 'var(--text-secondary)' }}>
+            Back to Sign In
+          </Link>
+        </div>
       </div>
     </div>
   );

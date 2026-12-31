@@ -90,7 +90,7 @@ export function ClassDetailsDialog({
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4" />
             <span>
-              {slot.dayOfWeek} · {slot.startTime.slice(0, 5)} – {slot.endTime.slice(0, 5)} ({slot.periodLabel})
+              {slot.dayOfWeek} · {(slot.blockStartTime ?? slot.startTime).slice(0, 5)} – {(slot.blockEndTime ?? slot.endTime).slice(0, 5)} ({slot.periodLabel})
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -102,7 +102,8 @@ export function ClassDetailsDialog({
           <div className="flex items-center gap-2">
             <User className="h-4 w-4" />
             <span>
-              {slot.lecturerName} ({slot.facultyId})
+              {slot.facultyId ? `${slot.lecturerName} (${slot.facultyId})` : slot.lecturerName}
+              {slot.coFacultyLabels && slot.coFacultyLabels.length > 0 ? ` + ${slot.coFacultyLabels.join(' + ')}` : ''}
             </span>
           </div>
           <p className="text-xs pt-1">
@@ -211,8 +212,8 @@ export function WeeklyTimetableGrid({
                             <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
                               {slot.subjectCode}
                             </span>
-                            <span className="text-[10px] font-semibold" style={{ color: 'var(--brand-primary)' }}>
-                              {slot.currentClass ? 'LIVE' : slot.upcomingClass ? 'NEXT' : slot.classType}
+                            <span className="text-[10px] font-semibold" style={{ color: slot.adjusted ? 'var(--status-warning)' : 'var(--brand-primary)' }}>
+                              {slot.adjusted ? 'ADJUSTED' : slot.currentClass ? 'LIVE' : slot.upcomingClass ? 'NEXT' : slot.classType}
                             </span>
                           </div>
                           <div className="truncate font-medium mt-0.5" style={{ color: 'var(--text-primary)' }}>
@@ -220,7 +221,20 @@ export function WeeklyTimetableGrid({
                           </div>
                           <div className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>
                             {slot.classroomCode} · {slot.lecturerName}
+                            {slot.coFacultyLabels && slot.coFacultyLabels.length > 0
+                              ? ` + ${slot.coFacultyLabels.length} co-faculty`
+                              : ''}
                           </div>
+                          {slot.blockStartTime && slot.blockEndTime && (
+                            <div className="text-[10px] mt-0.5" style={{ color: 'var(--brand-primary)' }}>
+                              Block: {slot.blockStartTime.slice(0, 5)}–{slot.blockEndTime.slice(0, 5)}
+                            </div>
+                          )}
+                          {slot.adjusted && slot.originalLecturerName && (
+                            <div className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--status-warning)' }}>
+                              Orig: {slot.originalSubjectCode} ({slot.originalLecturerName})
+                            </div>
+                          )}
                         </button>
                       </td>
                     );

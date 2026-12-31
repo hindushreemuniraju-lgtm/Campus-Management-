@@ -181,6 +181,7 @@ public class TimetableImportService {
 
         AcademicYearEntity year = yearRepository.findById(academicYearId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Academic year not found"));
+        TimetableManagementService.validateDatesWithinAcademicPeriod(effectiveFrom, effectiveTo, year);
         DepartmentEntity dept = departmentRepository.findById(departmentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Department not found"));
         SemesterEntity sem = semesterRepository.findById(semesterId)
@@ -268,6 +269,17 @@ public class TimetableImportService {
 
         AcademicYearEntity year = yearRepository.findById(req.academicYearId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Academic year not found"));
+        LocalDate effFrom = cached.effectiveFrom() != null ? cached.effectiveFrom() : req.effectiveFrom();
+        LocalDate effTo = cached.effectiveTo() != null ? cached.effectiveTo() : req.effectiveTo();
+        if (req.effectiveFrom() != null && cached.effectiveFrom() != null && !req.effectiveFrom().equals(cached.effectiveFrom())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Effective From (" + req.effectiveFrom() + ") must match previewed date (" + cached.effectiveFrom() + "). Re-run preview to change dates.");
+        }
+        if (req.effectiveTo() != null && cached.effectiveTo() != null && !req.effectiveTo().equals(cached.effectiveTo())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Effective To (" + req.effectiveTo() + ") must match previewed date (" + cached.effectiveTo() + "). Re-run preview to change dates.");
+        }
+        TimetableManagementService.validateDatesWithinAcademicPeriod(effFrom, effTo, year);
         DepartmentEntity dept = departmentRepository.findById(req.departmentId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Department not found"));
         SemesterEntity sem = semesterRepository.findById(req.semesterId())
@@ -278,7 +290,7 @@ public class TimetableImportService {
         int nextVersion = versionRepository.findMaxVersionNumber(sec.getId(), year.getId()) + 1;
         TimetableVersionEntity savedVersion = versionRepository.save(new TimetableVersionEntity(
                 UUID.randomUUID(), year, sem, dept, sec, nextVersion,
-                req.effectiveFrom(), req.effectiveTo(), TimetableStatus.DRAFT, adminIdentifier
+                effFrom, effTo, TimetableStatus.DRAFT, adminIdentifier
         ));
 
         for (ParsedTimetableRow r : cached.rows()) {

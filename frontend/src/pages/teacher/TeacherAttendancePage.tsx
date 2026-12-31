@@ -8,6 +8,7 @@ import { PaginationBar } from '../../components/common/PaginationBar';
 import { useAuth } from '../../context/authContextValue';
 import { apiRequest } from '../../services/apiClient';
 import type { PageResponse } from '../../types/auth';
+import { todayLocalIsoDate } from '../../utils/calendarDate';
 import { classifyAttendanceExact } from '../../utils/attendancePolicy';
 import type {
   AttendanceSessionDetailDto,
@@ -19,7 +20,7 @@ export function TeacherAttendancePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(() => todayLocalIsoDate());
   const [eligible, setEligible] = useState<EligibleClassDto[]>([]);
   const [sessions, setSessions] = useState<AttendanceSessionSummaryDto[]>([]);
   const [page, setPage] = useState(0);
@@ -127,7 +128,7 @@ export function TeacherAttendancePage() {
 
         {loading ? (
           <div className="bento-card h-36 animate-pulse" />
-        ) : eligible.length === 0 ? (
+        ) : error ? null : eligible.length === 0 ? (
           <AttendanceEmptyState
             title={`No Eligible Classes for ${selectedDate}`}
             description="Only published teaching classes that have started on or within the permitted submission window appear here."

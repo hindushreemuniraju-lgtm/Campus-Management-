@@ -65,6 +65,10 @@ public class AccountActivationTokenEntity {
         return consumedAt;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public boolean isUsable(Instant now) {
         return consumedAt == null && now.isBefore(expiresAt);
     }

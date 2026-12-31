@@ -7,7 +7,8 @@ package com.smartcampus.common.domain;
 public enum UserRole {
     STUDENT("Student"),
     TEACHER("Lecturer / Faculty"),
-    ADMIN("Administrator");
+    ADMIN("Administrator"),
+    PRIMARY_ADMIN("Primary Administrator");
 
     private final String displayName;
 

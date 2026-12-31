@@ -28,6 +28,11 @@ public interface AttendanceSessionJpaRepository extends JpaRepository<Attendance
 
     Optional<AttendanceSessionEntity> findByTimetableEntryIdAndClassDate(UUID timetableEntryId, LocalDate classDate);
 
+    long countByTimetableEntryId(UUID timetableEntryId);
+
+    @Query("SELECT COUNT(s) FROM AttendanceSessionEntity s WHERE s.timetableEntry.timetableVersion.id = :versionId")
+    long countByTimetableVersionId(@Param("versionId") UUID versionId);
+
     long countBySessionStatus(AttendanceSessionStatus status);
 
     @EntityGraph(attributePaths = {"department", "semester", "section", "subject", "teacher", "academicYear"})

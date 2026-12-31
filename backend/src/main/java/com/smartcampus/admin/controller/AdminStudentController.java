@@ -72,6 +72,9 @@ public class AdminStudentController {
     private final AuthAuditService auditService;
     private final Clock clock;
 
+    @org.springframework.beans.factory.annotation.Value("${smartcampus.security.expose-dev-tokens:true}")
+    private boolean exposeDevTokens = true;
+
     public AdminStudentController(
             StudentJpaRepository studentRepository,
             StudentEnrollmentJpaRepository enrollmentRepository,
@@ -310,7 +313,7 @@ public class AdminStudentController {
             auditService.record(admin.getUsername(), user.getId(), "STUDENT_REGISTERED", "SUCCESS", usn.value());
 
             return ResponseEntity.status(HttpStatus.CREATED)
-                    .body(ApiResponse.ok(new RegisterStudentResponse(saved.getId(), user.getId(), usn.value(), token), clock.instant()));
+                    .body(ApiResponse.ok(new RegisterStudentResponse(saved.getId(), user.getId(), usn.value(), exposeDevTokens ? token : null), clock.instant()));
         } catch (InvalidStudentDataException | InvalidAcademicEnrollmentException | IllegalArgumentException ex) {
             return ResponseEntity.badRequest()
                     .body(ApiError.of("VALIDATION_ERROR", ex.getMessage(), List.of(), clock.instant()));

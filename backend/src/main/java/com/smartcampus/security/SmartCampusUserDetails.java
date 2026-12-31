@@ -3,6 +3,7 @@ package com.smartcampus.security;
 import com.smartcampus.auth.domain.AccountStatus;
 import com.smartcampus.auth.persistence.entity.UserEntity;
 import com.smartcampus.common.domain.UserRole;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Set;
 import java.util.UUID;
@@ -23,6 +24,7 @@ public class SmartCampusUserDetails implements UserDetails {
     private final boolean mustChangePassword;
     private final UUID studentId;
     private final UUID teacherId;
+    private final Instant passwordChangedAt;
     private final Set<UserRole> roles;
     private final Set<GrantedAuthority> authorities;
 
@@ -34,6 +36,7 @@ public class SmartCampusUserDetails implements UserDetails {
         this.mustChangePassword = user.isMustChangePassword();
         this.studentId = user.getStudentId();
         this.teacherId = user.getTeacherId();
+        this.passwordChangedAt = user.getPasswordChangedAt();
         this.roles = user.getRoles().stream()
                 .map(r -> r.getName())
                 .collect(Collectors.toUnmodifiableSet());
@@ -56,6 +59,10 @@ public class SmartCampusUserDetails implements UserDetails {
 
     public UUID getTeacherId() {
         return teacherId;
+    }
+
+    public Instant getPasswordChangedAt() {
+        return passwordChangedAt;
     }
 
     public Set<UserRole> getRoles() {

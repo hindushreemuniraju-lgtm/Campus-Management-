@@ -8,4 +8,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface TimetableUploadBatchJpaRepository extends JpaRepository<TimetableUploadBatchEntity, UUID> {
 
     List<TimetableUploadBatchEntity> findTop20ByOrderByUploadedAtDesc();
+
+    List<TimetableUploadBatchEntity> findByTimetableVersionId(UUID timetableVersionId);
 }

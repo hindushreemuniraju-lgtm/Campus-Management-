@@ -11,8 +11,8 @@ spring:
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: SmartCampusHikariPool
-      maximum-pool-size: 20
-      minimum-idle: 5
+      maximum-pool-size: ${HIKARI_MAX_POOL_SIZE:30}
+      minimum-idle: ${HIKARI_MIN_IDLE:10}
       idle-timeout: 300000
       connection-timeout: 20000
       max-lifetime: 1800000
@@ -21,10 +21,8 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
-    properties:
-      hibernate:
-        jdbc:
-          time_zone: UTC
+    # Do NOT force hibernate.jdbc.time_zone=UTC: TIME WITHOUT TIME ZONE columns must store
+    # exact campus local times (Asia/Kolkata) without a -05:30 shift; TIMESTAMPTZ/Instant remain UTC.
 
   flyway:
     enabled: true
@@ -36,9 +34,22 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB
 
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+
+  task:
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: 5s
+
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  tomcat:
+    accept-count: 300
+    threads:
+      max: 250
   servlet:
     session:
       timeout: ${SESSION_TIMEOUT:60m}
@@ -51,12 +62,23 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       show-details: never
 
 smartcampus:
+  auth:
+    activation-token-ttl-days: ${ACTIVATION_TOKEN_TTL_DAYS:7}
+    activation-resend-cooldown-seconds: ${ACTIVATION_RESEND_COOLDOWN_SECONDS:60}
+    activation-reminder-day1: ${ACTIVATION_REMINDER_DAY1:3}
+    activation-reminder-day2: ${ACTIVATION_REMINDER_DAY2:6}
+    activation-reminder-poll-ms: ${ACTIVATION_REMINDER_POLL_MS:3600000}
+  security:
+    auth-concurrency-limit: ${AUTH_CONCURRENCY_LIMIT:12}
+    auth-acquire-timeout-ms: ${AUTH_ACQUIRE_TIMEOUT_MS:20000}
+    expose-dev-tokens: ${SMARTCAMPUS_EXPOSE_DEV_TOKENS:true}
+    frame-ancestors: ${SMARTCAMPUS_FRAME_ANCESTORS:'self' http://localhost:5173}
   session:
     absolute-max-lifetime-minutes: ${SESSION_ABSOLUTE_LIFETIME_MINUTES:480}
     warning-before-expiry-seconds: ${SESSION_WARNING_SECONDS:300}
@@ -68,6 +90,8 @@ smartcampus:
       enabled: ${SMARTCAMPUS_BOOTSTRAP_ADMIN_ENABLED:false}
       identifier: ${BOOTSTRAP_ADMIN_ID:}
       password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+      email: ${BOOTSTRAP_ADMIN_EMAIL:}
+      require-password-change: ${BOOTSTRAP_ADMIN_REQUIRE_PASSWORD_CHANGE:false}
   campus:
     timezone: ${CAMPUS_TIMEZONE:Asia/Kolkata}
   timetable:

@@ -3,6 +3,8 @@ package com.smartcampus.auth.persistence.repository;
 import com.smartcampus.auth.persistence.entity.AccountActivationTokenEntity;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -24,4 +26,8 @@ public interface AccountActivationTokenJpaRepository extends JpaRepository<Accou
             WHERE t.user.id = :userId AND t.consumedAt IS NULL
             """)
     int invalidateActiveTokensForUser(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    Optional<AccountActivationTokenEntity> findTopByUserIdOrderByCreatedAtDesc(UUID userId);
+
+    List<AccountActivationTokenEntity> findByUserIdIn(Collection<UUID> userIds);
 }

@@ -16,6 +16,8 @@ public interface TimetableEntryJpaRepository extends JpaRepository<TimetableEntr
 
     boolean existsByPeriodId(UUID periodId);
 
+    long countByPeriodId(UUID periodId);
+
     @EntityGraph(attributePaths = {
             "period", "subject", "classroom",
             "facultyAssignment", "facultyAssignment.teacher",
@@ -50,11 +52,18 @@ public interface TimetableEntryJpaRepository extends JpaRepository<TimetableEntr
     @Query("""
             SELECT te FROM TimetableEntryEntity te
             JOIN te.timetableVersion tv
-            JOIN te.facultyAssignment fa
-            WHERE fa.teacher.id = :teacherId
-              AND tv.status = com.smartcampus.timetable.domain.TimetableStatus.PUBLISHED
+            LEFT JOIN te.facultyAssignment fa
+            WHERE tv.status = com.smartcampus.timetable.domain.TimetableStatus.PUBLISHED
               AND tv.effectiveFrom <= :endDate
               AND :startDate <= tv.effectiveTo
+              AND (
+                    (fa IS NOT NULL AND fa.teacher.id = :teacherId)
+                    OR EXISTS (
+                        SELECT 1 FROM TimetableEntryFacultyEntity ef
+                        WHERE ef.timetableEntry = te
+                          AND ef.facultyAssignment.teacher.id = :teacherId
+                    )
+              )
             ORDER BY te.dayOfWeek ASC, te.startTime ASC
             """)
     List<TimetableEntryEntity> findPublishedForTeacherInDateRange(

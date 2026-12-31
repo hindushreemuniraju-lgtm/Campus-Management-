@@ -93,4 +93,8 @@ public class TimetableUploadBatchEntity extends BaseAuditableEntity {
         this.timetableVersionId = timetableVersionId;
         this.validationSummary = summary;
     }
+
+    public void clearTimetableVersionLink() {
+        this.timetableVersionId = null;
+    }
 }

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class TimetableConflictUnitTest {
 
-    private final TimetableConflictService service = new TimetableConflictService(null);
+    private final TimetableConflictService service = new TimetableConflictService(null, null);
 
     @Test
     void adjacentIntervalsDoNotOverlap() {

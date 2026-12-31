@@ -4,6 +4,7 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Download,
   KeyRound,
   LogOut,
   Menu,
@@ -18,6 +19,14 @@ import { apiRequest } from '../../services/apiClient';
 import { AppearancePanel } from '../common/AppearancePanel';
 import { SmartCampusLogo } from '../common/SmartCampusLogo';
 import { ThemeSwitcher } from '../common/ThemeSwitcher';
+import {
+  ADMIN_BOTTOM_NAV_ITEMS,
+  ADMIN_NAV_ITEMS,
+  STUDENT_BOTTOM_NAV_ITEMS,
+  STUDENT_NAV_ITEMS,
+  TEACHER_BOTTOM_NAV_ITEMS,
+  TEACHER_NAV_ITEMS,
+} from './roleNavItems';
 
 export interface NavItem {
   label: string;
@@ -41,10 +50,23 @@ export function AuthenticatedShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [installPrompt, setInstallPrompt] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
+  const [installDismissed, setInstallDismissed] = useState(false);
   const location = useLocation();
   const { user, logout } = useAuth();
   const online = useOnlineStatus();
-  const bottomNavItems = navItems.slice(0, 4);
+  const isStudent = navItems === STUDENT_NAV_ITEMS;
+  const bottomNavItems =
+    navItems === ADMIN_NAV_ITEMS
+      ? ADMIN_BOTTOM_NAV_ITEMS
+      : navItems === TEACHER_NAV_ITEMS
+        ? TEACHER_BOTTOM_NAV_ITEMS
+        : navItems === STUDENT_NAV_ITEMS
+          ? STUDENT_BOTTOM_NAV_ITEMS
+          : navItems.slice(0, 4);
 
   useEffect(() => {
     if (!user) {
@@ -78,8 +100,22 @@ export function AuthenticatedShell({
     };
   }, [user]);
 
+  useEffect(() => {
+    const handler = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(
+        event as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        },
+      );
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
   return (
-    <div className="min-h-screen flex" style={{ backgroundColor: 'var(--bg-main)' }}>
+    <div className="min-h-screen flex overflow-x-hidden" style={{ backgroundColor: 'var(--bg-main)' }}>
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={`hidden lg:flex flex-col border-r transition-all duration-200 shrink-0 ${
@@ -294,6 +330,38 @@ export function AuthenticatedShell({
           </div>
         )}
 
+        {installPrompt && !installDismissed && (
+          <div
+            role="region"
+            aria-label="Install SmartCampus app"
+            className="mx-4 mt-3 sm:mx-6 rounded-xl border px-3 py-2 text-xs flex items-center justify-between gap-2"
+            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
+          >
+            <span className="truncate">Install SmartCampus for quick home-screen access.</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  void installPrompt.prompt().then(() => installPrompt.userChoice).then(() => setInstallPrompt(null));
+                }}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white min-h-[36px]"
+                style={{ backgroundColor: 'var(--brand-primary)' }}
+              >
+                <Download className="h-3.5 w-3.5" /> Install
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstallDismissed(true)}
+                aria-label="Dismiss install prompt"
+                className="p-1.5 rounded-lg"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <motion.main
           key={location.pathname}
           initial={{ opacity: 0, y: 8 }}
@@ -327,16 +395,18 @@ export function AuthenticatedShell({
               </Link>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            aria-label="More navigation options"
-            className="flex flex-col items-center justify-center min-h-[44px] min-w-[56px] rounded-xl px-2 py-1 text-[11px] font-medium"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <Menu className="h-4 w-4 mb-0.5" aria-hidden="true" />
-            <span>More</span>
-          </button>
+          {!isStudent && (
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="More navigation options"
+              className="flex flex-col items-center justify-center min-h-[44px] min-w-[56px] rounded-xl px-2 py-1 text-[11px] font-medium"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <Menu className="h-4 w-4 mb-0.5" aria-hidden="true" />
+              <span>More</span>
+            </button>
+          )}
         </nav>
       </div>
     </div>

@@ -105,6 +105,7 @@ class IntelligentTimetableImportTest {
     @Autowired private FacultyAssignmentJpaRepository assignmentRepo;
     @Autowired private ClassroomJpaRepository classroomRepo;
     @Autowired private PeriodConfigurationJpaRepository periodRepo;
+    @Autowired private com.smartcampus.timetable.persistence.repository.TimetableImportJobJpaRepository jobRepo;
 
     private AcademicYearEntity year;
     private DepartmentEntity dept;
@@ -283,5 +284,108 @@ class IntelligentTimetableImportTest {
         );
         ImportJobDetailDto cancelled = importService.cancelJob(job.job().id(), "ADMIN01");
         assertThat(cancelled.job().jobStatus()).isEqualTo(ImportJobStatus.CANCELLED);
+    }
+
+    @Test
+    void recoversInterruptedJobsRetriesAsyncWithoutRaceAndParsesMultilineTimes() throws Exception {
+        java.time.LocalTime[] morning = com.smartcampus.timetable.service.importer.TimetableTextParser
+                .parseTimeRange("9:00 A.M\nTo\n9:55 A.M");
+        assertThat(morning).containsExactly(java.time.LocalTime.of(9, 0), java.time.LocalTime.of(9, 55));
+
+        java.time.LocalTime[] afternoon = com.smartcampus.timetable.service.importer.TimetableTextParser
+                .parseTimeRange("2:00 P.M.\n1o\n2:55 P.M.");
+        assertThat(afternoon).containsExactly(java.time.LocalTime.of(14, 0), java.time.LocalTime.of(14, 55));
+
+        MockMultipartFile csv = new MockMultipartFile(
+                "file", "async-tt.csv", "text/csv",
+                "MONDAY,P1,09:00-10:00,CS301,FAC01,CR-101,LECTURE".getBytes(StandardCharsets.UTF_8));
+        ImportJobDetailDto submitted = importService.submitImportJob(
+                csv, year.getId(), dept.getId(), sem.getId(), sec.getId(),
+                year.getPeriod().getStartDate(), year.getPeriod().getEndDate(),
+                null, "ADMIN01", false
+        );
+
+        ImportJobDetailDto current = submitted;
+        for (int i = 0; i < 30 && (current.job().jobStatus() == ImportJobStatus.UPLOADED
+                || current.job().jobStatus() == ImportJobStatus.PROCESSING); i++) {
+            Thread.sleep(100);
+            current = importService.getJobDetail(submitted.job().id());
+        }
+        assertThat(current.job().jobStatus()).isEqualTo(ImportJobStatus.READY_TO_PUBLISH);
+        assertThat(current.job().progressPercent()).isEqualTo(100);
+
+        // Retry asynchronously and verify transaction boundary commits before worker runs
+        ImportJobDetailDto retried = importService.retryJob(submitted.job().id(), "ADMIN01");
+        for (int i = 0; i < 30 && (retried.job().jobStatus() == ImportJobStatus.UPLOADED
+                || retried.job().jobStatus() == ImportJobStatus.PROCESSING); i++) {
+            Thread.sleep(100);
+            retried = importService.getJobDetail(submitted.job().id());
+        }
+        assertThat(retried.job().jobStatus()).isEqualTo(ImportJobStatus.READY_TO_PUBLISH);
+
+        // Simulate a job left in PROCESSING at 15% from a prior crashed JVM
+        var entity = jobRepo.findById(submitted.job().id()).orElseThrow();
+        entity.setJobStatus(ImportJobStatus.PROCESSING);
+        entity.setProgressPercent(15);
+        entity.setExtractionMethod(null);
+        jobRepo.save(entity);
+
+        importService.recoverInterruptedJobsOnStartup();
+        ImportJobDetailDto recovered = importService.getJobDetail(submitted.job().id());
+        assertThat(recovered.job().jobStatus()).isEqualTo(ImportJobStatus.FAILED);
+        assertThat(recovered.job().errorCode()).isEqualTo("EXTRACTION_INTERRUPTED");
+    }
+
+    @Test
+    void groupsMissingRecordsPreventsSimilarCodeAutoMatchBulkResolvesAndRevalidatesWithoutOcr() throws Exception {
+        SectionEntity secB = secRepo.save(new SectionEntity(UUID.randomUUID(), dept, sem, "B", true));
+        // CS301 exists in DB; 1BCS301 must NOT auto-match CS301 despite code similarity
+        MockMultipartFile csv = new MockMultipartFile(
+                "file",
+                "phase64-resolution.csv",
+                "text/csv",
+                ("WEDNESDAY,P1,09:00-10:00,1BCS301,FAC01,ROOM-999,LECTURE\n"
+                        + "THURSDAY,P1,09:00-10:00,1BCS301,FAC01,ROOM-999,LECTURE\n")
+                        .getBytes(StandardCharsets.UTF_8)
+        );
+        ImportJobDetailDto initial = importService.submitImportJob(
+                csv, year.getId(), dept.getId(), sem.getId(), secB.getId(),
+                year.getPeriod().getStartDate(), year.getPeriod().getEndDate(),
+                null, "ADMIN01", true
+        );
+
+        assertThat(initial.job().jobStatus()).isEqualTo(ImportJobStatus.REVIEW_REQUIRED);
+        assertThat(initial.entries()).hasSize(2);
+        assertThat(initial.entries()).allMatch(e -> e.subjectId() == null);
+        assertThat(initial.resolutionSummary().missingSubjects()).hasSize(1);
+        assertThat(initial.resolutionSummary().missingSubjects().get(0).rawValue()).isEqualTo("1BCS301");
+        assertThat(initial.resolutionSummary().missingSubjects().get(0).occurrenceCount()).isEqualTo(2);
+        assertThat(initial.resolutionSummary().missingClassrooms()).hasSize(1);
+        assertThat(initial.resolutionSummary().missingClassrooms().get(0).rawValue()).isEqualTo("ROOM-999");
+
+        // Bulk-link ROOM-999 to existing classroom CR-101
+        ImportJobDetailDto afterRoomBulk = importService.bulkResolve(
+                initial.job().id(),
+                new com.smartcampus.timetable.dto.IntelligentImportDtos.BulkResolveRequest(
+                        "CLASSROOM", "ROOM-999", classroom.getId(), null, true),
+                "ADMIN01"
+        );
+        assertThat(afterRoomBulk.resolutionSummary().missingClassrooms()).isEmpty();
+
+        // Register 1BCS301 + FacultyAssignment, then revalidate without re-running OCR
+        SubjectEntity newSubj = subjectRepo.save(new SubjectEntity(
+                UUID.randomUUID(), new SubjectCode("1BCS301"), "Principles of Data Science",
+                (short) 4, SubjectType.THEORY, true));
+        assignmentRepo.save(new FacultyAssignmentEntity(
+                UUID.randomUUID(), teacherRepo.findAll().get(0), newSubj, dept, secB, year,
+                year.getPeriod().getStartDate(), year.getPeriod().getEndDate(), true));
+
+        ImportJobDetailDto revalidated = importService.revalidateJob(initial.job().id(), "ADMIN01");
+        assertThat(revalidated.job().jobStatus()).isEqualTo(ImportJobStatus.READY_TO_PUBLISH);
+        assertThat(revalidated.resolutionSummary().resolvedCount()).isEqualTo(2);
+        assertThat(revalidated.resolutionSummary().missingCount()).isEqualTo(0);
+
+        TimetableSummaryDto published = importService.publishJob(initial.job().id(), "ADMIN01");
+        assertThat(published.entryCount()).isEqualTo(2);
     }
 }

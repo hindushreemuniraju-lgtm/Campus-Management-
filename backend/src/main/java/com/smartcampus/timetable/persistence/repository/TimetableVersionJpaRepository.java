@@ -30,6 +30,13 @@ public interface TimetableVersionJpaRepository extends JpaRepository<TimetableVe
     int findMaxVersionNumber(@Param("sectionId") UUID sectionId, @Param("academicYearId") UUID academicYearId);
 
     @EntityGraph(attributePaths = {"academicYear", "semester", "department", "section"})
+    List<TimetableVersionEntity> findBySectionIdAndAcademicYearIdOrderByVersionNumberDesc(UUID sectionId, UUID academicYearId);
+
+    boolean existsByReplacesVersionId(UUID versionId);
+
+    boolean existsByReplacedByVersionId(UUID versionId);
+
+    @EntityGraph(attributePaths = {"academicYear", "semester", "department", "section"})
     @Query("""
             SELECT tv FROM TimetableVersionEntity tv
             WHERE (:academicYearId IS NULL OR tv.academicYear.id = :academicYearId)

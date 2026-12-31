@@ -182,6 +182,21 @@ public class NotificationOutboxEntity extends BaseAuditableEntity {
         this.completedAt = now;
     }
 
+    public void purgeSensitivePayload(String redactedPayloadJson) {
+        this.payloadJson = redactedPayloadJson;
+    }
+
+    public void requeueForRetry(Instant nextAttemptAt) {
+        this.deliveryStatus = DeliveryStatus.PENDING;
+        this.attemptCount = 0;
+        this.nextAttemptAt = nextAttemptAt;
+        this.claimedBy = null;
+        this.claimedAt = null;
+        this.claimExpiresAt = null;
+        this.completedAt = null;
+        this.lastError = null;
+    }
+
     public void scheduleRetry(String error, Instant nextAttemptAt) {
         this.attemptCount++;
         this.deliveryStatus = DeliveryStatus.RETRY_SCHEDULED;

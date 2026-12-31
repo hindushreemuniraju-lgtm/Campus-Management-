@@ -91,12 +91,43 @@ public final class TimetableDtos {
             UUID facultyAssignmentId,
             String facultyId,
             String teacherName,
+            List<UUID> additionalFacultyAssignmentIds,
+            List<String> coFacultyLabels,
             UUID classroomId,
             String roomCode,
             String roomName,
             ClassType classType,
-            String notes
-    ) {}
+            String notes,
+            boolean facultyExemptConfirmed,
+            UUID spanGroupId,
+            LocalTime blockStartTime,
+            LocalTime blockEndTime
+    ) {
+        public TimetableEntryDto(
+                UUID id,
+                DayOfWeek dayOfWeek,
+                UUID periodId,
+                int periodNumber,
+                String periodLabel,
+                LocalTime startTime,
+                LocalTime endTime,
+                UUID subjectId,
+                String subjectCode,
+                String subjectName,
+                UUID facultyAssignmentId,
+                String facultyId,
+                String teacherName,
+                UUID classroomId,
+                String roomCode,
+                String roomName,
+                ClassType classType,
+                String notes
+        ) {
+            this(id, dayOfWeek, periodId, periodNumber, periodLabel, startTime, endTime, subjectId, subjectCode,
+                    subjectName, facultyAssignmentId, facultyId, teacherName, List.of(), List.of(), classroomId,
+                    roomCode, roomName, classType, notes, false, null, null, null);
+        }
+    }
 
     public record TimetableSummaryDto(
             UUID id,
@@ -115,8 +146,39 @@ public final class TimetableDtos {
             String createdBy,
             String publishedBy,
             Instant publishedAt,
-            int entryCount
-    ) {}
+            int entryCount,
+            String archivedBy,
+            Instant archivedAt,
+            String archiveReason,
+            UUID replacesVersionId,
+            UUID replacedByVersionId,
+            long dependentRecordCount,
+            boolean deletable
+    ) {
+        public TimetableSummaryDto(
+                UUID id,
+                UUID academicYearId,
+                String academicYearLabel,
+                UUID departmentId,
+                String departmentCode,
+                UUID semesterId,
+                int semesterNumber,
+                UUID sectionId,
+                String sectionName,
+                int versionNumber,
+                LocalDate effectiveFrom,
+                LocalDate effectiveTo,
+                TimetableStatus status,
+                String createdBy,
+                String publishedBy,
+                Instant publishedAt,
+                int entryCount
+        ) {
+            this(id, academicYearId, academicYearLabel, departmentId, departmentCode, semesterId, semesterNumber,
+                    sectionId, sectionName, versionNumber, effectiveFrom, effectiveTo, status, createdBy, publishedBy,
+                    publishedAt, entryCount, null, null, null, null, null, 0L, status == TimetableStatus.DRAFT);
+        }
+    }
 
     public record TimetableDetailDto(
             TimetableSummaryDto summary,
@@ -134,15 +196,53 @@ public final class TimetableDtos {
             UUID copyFromVersionId
     ) {}
 
+    public record UpdateDraftMetadataRequest(
+            @NotNull LocalDate effectiveFrom,
+            @NotNull LocalDate effectiveTo
+    ) {}
+
+    public record ArchiveTimetableRequest(
+            String reason
+    ) {}
+
+    public record CreateReplacementDraftRequest(
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            Boolean copyEntries
+    ) {}
+
+    public record PublishTimetableRequest(
+            Boolean replaceOverlappingPublished,
+            String archiveReason
+    ) {}
+
     public record UpsertEntryRequest(
             @NotNull DayOfWeek dayOfWeek,
             @NotNull UUID periodId,
             @NotNull UUID subjectId,
-            @NotNull UUID facultyAssignmentId,
+            UUID facultyAssignmentId,
+            List<UUID> additionalFacultyAssignmentIds,
             @NotNull UUID classroomId,
             @NotNull ClassType classType,
-            String notes
-    ) {}
+            String notes,
+            Boolean confirmNoFaculty,
+            UUID spanGroupId,
+            LocalTime blockStartTime,
+            LocalTime blockEndTime
+    ) {
+        public UpsertEntryRequest(
+                DayOfWeek dayOfWeek,
+                UUID periodId,
+                UUID subjectId,
+                UUID facultyAssignmentId,
+                UUID classroomId,
+                ClassType classType,
+                String notes
+        ) {
+            this(dayOfWeek, periodId, subjectId, facultyAssignmentId, List.of(), classroomId, classType, notes,
+                    false, null, null, null);
+        }
+    }
 
     // --- Conflict & Validation ---
     public record TimetableConflictDto(
@@ -214,10 +314,21 @@ public final class TimetableDtos {
     public record TimetableOverviewDto(
             long publishedTimetables,
             long draftTimetables,
+            long archivedTimetables,
             long configuredClassrooms,
             long scheduledClasses,
             List<UploadBatchDto> recentUploads
-    ) {}
+    ) {
+        public TimetableOverviewDto(
+                long publishedTimetables,
+                long draftTimetables,
+                long configuredClassrooms,
+                long scheduledClasses,
+                List<UploadBatchDto> recentUploads
+        ) {
+            this(publishedTimetables, draftTimetables, 0L, configuredClassrooms, scheduledClasses, recentUploads);
+        }
+    }
 
     // --- Teacher & Student Portal Schedules ---
     public record ScheduleSlotDto(
@@ -242,8 +353,82 @@ public final class TimetableDtos {
             int semesterNumber,
             String sectionName,
             boolean currentClass,
-            boolean upcomingClass
-    ) {}
+            boolean upcomingClass,
+            boolean adjusted,
+            String adjustmentType,
+            String originalLecturerName,
+            String originalSubjectCode,
+            LocalDate overrideDate,
+            List<String> coFacultyLabels,
+            LocalTime blockStartTime,
+            LocalTime blockEndTime
+    ) {
+        public ScheduleSlotDto(
+                UUID timetableEntryId,
+                UUID timetableVersionId,
+                UUID facultyAssignmentId,
+                DayOfWeek dayOfWeek,
+                int periodNumber,
+                String periodLabel,
+                PeriodType periodType,
+                LocalTime startTime,
+                LocalTime endTime,
+                String subjectCode,
+                String subjectName,
+                ClassType classType,
+                String classroomCode,
+                String classroomName,
+                String building,
+                String lecturerName,
+                String facultyId,
+                String departmentCode,
+                int semesterNumber,
+                String sectionName,
+                boolean currentClass,
+                boolean upcomingClass,
+                boolean adjusted,
+                String adjustmentType,
+                String originalLecturerName,
+                String originalSubjectCode,
+                LocalDate overrideDate
+        ) {
+            this(timetableEntryId, timetableVersionId, facultyAssignmentId, dayOfWeek, periodNumber, periodLabel,
+                    periodType, startTime, endTime, subjectCode, subjectName, classType, classroomCode, classroomName,
+                    building, lecturerName, facultyId, departmentCode, semesterNumber, sectionName, currentClass,
+                    upcomingClass, adjusted, adjustmentType, originalLecturerName, originalSubjectCode, overrideDate,
+                    List.of(), null, null);
+        }
+
+        public ScheduleSlotDto(
+                UUID timetableEntryId,
+                UUID timetableVersionId,
+                UUID facultyAssignmentId,
+                DayOfWeek dayOfWeek,
+                int periodNumber,
+                String periodLabel,
+                PeriodType periodType,
+                LocalTime startTime,
+                LocalTime endTime,
+                String subjectCode,
+                String subjectName,
+                ClassType classType,
+                String classroomCode,
+                String classroomName,
+                String building,
+                String lecturerName,
+                String facultyId,
+                String departmentCode,
+                int semesterNumber,
+                String sectionName,
+                boolean currentClass,
+                boolean upcomingClass
+        ) {
+            this(timetableEntryId, timetableVersionId, facultyAssignmentId, dayOfWeek, periodNumber, periodLabel,
+                    periodType, startTime, endTime, subjectCode, subjectName, classType, classroomCode, classroomName,
+                    building, lecturerName, facultyId, departmentCode, semesterNumber, sectionName, currentClass,
+                    upcomingClass, false, null, null, null, null, List.of(), null, null);
+        }
+    }
 
     public record TeacherTimetableResponse(
             LocalDate weekStart,

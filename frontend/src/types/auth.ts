@@ -1,4 +1,4 @@
-export type UserRole = 'STUDENT' | 'TEACHER' | 'ADMIN';
+export type UserRole = 'STUDENT' | 'TEACHER' | 'ADMIN' | 'PRIMARY_ADMIN';
 export type AccountStatus = 'PENDING_ACTIVATION' | 'ACTIVE' | 'TEMPORARILY_LOCKED' | 'DISABLED';
 
 export interface UserSession {
@@ -50,6 +50,25 @@ export interface AccountSummaryDto {
   mustChangePassword: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+}
+
+export interface AdminAccountDto {
+  userId: string;
+  loginIdentifier: string;
+  email: string | null;
+  primaryAdmin: boolean;
+  roles: UserRole[];
+  accountStatus: AccountStatus;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminRosterResponse {
+  maxAdmins: number;
+  currentCount: number;
+  callerIsPrimaryAdmin: boolean;
+  admins: AdminAccountDto[];
 }
 
 export interface AuditLogEntry {

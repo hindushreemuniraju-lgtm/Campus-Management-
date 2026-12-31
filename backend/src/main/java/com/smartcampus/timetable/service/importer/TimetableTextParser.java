@@ -46,7 +46,11 @@ public class TimetableTextParser {
     ) {}
 
     private static final Pattern TIME_RANGE_PATTERN = Pattern.compile(
-            "(\\d{1,2}[:.]\\d{2})\\s*(?:AM|PM)?\\s*[-–to]+\\s*(\\d{1,2}[:.]\\d{2})\\s*(?:AM|PM)?",
+            "(\\d{1,2}[:.]\\d{2})\\s*(A\\.?\\s*M\\.?|P\\.?\\s*M\\.?)?\\s*(?:[-–—~]|T[o0]|1o)+\\s*(\\d{1,2}[:.]\\d{2})\\s*(A\\.?\\s*M\\.?|P\\.?\\s*M\\.?)?",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern SINGLE_TIME_TOKEN_PATTERN = Pattern.compile(
+            "(\\d{1,2}[:.]\\d{2})\\s*(A\\.?\\s*M\\.?|P\\.?\\s*M\\.?)?",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern PERIOD_NUM_PATTERN = Pattern.compile(
@@ -306,12 +310,12 @@ public class TimetableTextParser {
 
     public static DayOfWeek parseDay(String raw) {
         if (raw == null) return null;
-        String norm = raw.trim().toUpperCase(Locale.ROOT);
-        if (norm.startsWith("MON")) return DayOfWeek.MONDAY;
+        String norm = raw.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+        if (norm.startsWith("MON") || norm.startsWith("M0N")) return DayOfWeek.MONDAY;
         if (norm.startsWith("TUE")) return DayOfWeek.TUESDAY;
         if (norm.startsWith("WED")) return DayOfWeek.WEDNESDAY;
-        if (norm.startsWith("THU")) return DayOfWeek.THURSDAY;
-        if (norm.startsWith("FRI")) return DayOfWeek.FRIDAY;
+        if (norm.startsWith("THU") || norm.startsWith("THJR")) return DayOfWeek.THURSDAY;
+        if (norm.startsWith("FRI") || norm.startsWith("FR1")) return DayOfWeek.FRIDAY;
         if (norm.startsWith("SAT")) return DayOfWeek.SATURDAY;
         return null;
     }
@@ -330,11 +334,38 @@ public class TimetableTextParser {
 
     public static LocalTime[] parseTimeRange(String raw) {
         if (raw == null) return null;
-        Matcher m = TIME_RANGE_PATTERN.matcher(raw);
-        if (!m.find()) return null;
+        String singleLine = raw.replaceAll("\\R+", " ")
+                .replace('$', '5')
+                .replaceAll("\\s+", " ")
+                .trim();
+        String t1 = null;
+        String ap1 = null;
+        String t2 = null;
+        String ap2 = null;
+        Matcher m = TIME_RANGE_PATTERN.matcher(singleLine);
+        if (m.find()) {
+            t1 = m.group(1);
+            ap1 = m.group(2);
+            t2 = m.group(3);
+            ap2 = m.group(4);
+        } else {
+            Matcher tm = SINGLE_TIME_TOKEN_PATTERN.matcher(singleLine);
+            if (tm.find()) {
+                t1 = tm.group(1);
+                ap1 = tm.group(2);
+                if (tm.find()) {
+                    t2 = tm.group(1);
+                    ap2 = tm.group(2);
+                }
+            }
+        }
+        if (t1 == null || t2 == null) return null;
         try {
-            LocalTime start = parseFlexibleTime(m.group(1));
-            LocalTime end = parseFlexibleTime(m.group(2));
+            LocalTime start = parseFlexibleTime(t1, ap1);
+            LocalTime end = parseFlexibleTime(t2, ap2);
+            if (start != null && end != null && !end.isAfter(start) && start.getHour() >= 7 && end.getHour() <= 7) {
+                end = end.plusHours(12);
+            }
             if (start != null && end != null && end.isAfter(start)) {
                 return new LocalTime[]{start, end};
             }
@@ -344,11 +375,19 @@ public class TimetableTextParser {
         return null;
     }
 
-    private static LocalTime parseFlexibleTime(String t) {
+    private static LocalTime parseFlexibleTime(String t, String amPm) {
         String clean = t.replace('.', ':');
         String[] parts = clean.split(":");
         int h = Integer.parseInt(parts[0]);
         int m = Integer.parseInt(parts[1]);
+        if (amPm != null) {
+            String ap = amPm.replace(".", "").replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+            if (ap.equals("PM") && h < 12) h += 12;
+            if (ap.equals("AM") && h == 12) h = 0;
+        } else if (h >= 1 && h <= 6) {
+            // Typical afternoon college slot without PM marker (e.g. 1:00 - 2:00)
+            h += 12;
+        }
         if (h < 0 || h > 23 || m < 0 || m > 59) return null;
         return LocalTime.of(h, m);
     }
@@ -365,10 +404,93 @@ public class TimetableTextParser {
     }
 
     private String inferClassType(String text) {
+        return inferClassTypeName(text, 1);
+    }
+
+    public static String inferClassTypeName(String text, int span) {
+        if (text == null || text.isBlank()) {
+            return span >= 2 ? "LAB" : "LECTURE";
+        }
         String u = text.toUpperCase(Locale.ROOT);
-        if (u.contains("LAB") || u.contains("PRACTICAL")) return "LAB";
-        if (u.contains("TUTORIAL") || u.contains("TUT")) return "TUTORIAL";
+        String compact = u.replaceAll("[^A-Z]", "");
+        if (compact.contains("COUNSEL") || compact.contains("MENTOR")) {
+            return "COUNSELING";
+        }
+        if (compact.contains("DEPTACT") || compact.contains("DEPARTMENTACT")) {
+            return "DEPARTMENT_ACTIVITY";
+        }
+        if (compact.contains("COMMUNITYPROJ") || compact.contains("COMMPROJ")
+                || compact.contains("MINIPROJ") || compact.contains("MAJORPROJ")
+                || compact.contains("PROJECT")) {
+            return "COMMUNITY_PROJECT";
+        }
+        if (compact.contains("TUTORIAL") || u.matches(".*\\bTUT\\b.*")) {
+            return "TUTORIAL";
+        }
+        if (compact.contains("LAB") || compact.contains("PRACTICAL") || span >= 2) {
+            return "LAB";
+        }
         return "LECTURE";
+    }
+
+    public static boolean looksLikeTimeRange(String text) {
+        if (text == null || text.isBlank()) return false;
+        String stripped = stripTimeRange(text);
+        return stripped.isBlank() && parseTimeRange(text) != null;
+    }
+
+    public static String stripTimeRange(String text) {
+        if (text == null) return "";
+        String cleaned = TIME_RANGE_PATTERN.matcher(text).replaceAll(" ");
+        cleaned = SINGLE_TIME_TOKEN_PATTERN.matcher(cleaned).replaceAll(" ");
+        return cleaned.replaceAll("[\\-–—|:]+", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Returns true for synthetic placeholder strings that must never be treated as actual faculty names or aliases.
+     */
+    public static boolean isPlaceholderFacultyLabel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return true;
+        }
+        String trimmed = raw.trim().replaceAll("^\\((.*)\\)$", "$1").trim().toLowerCase(Locale.ROOT);
+        if (trimmed.isBlank()) {
+            return true;
+        }
+        return trimmed.equals("missing faculty")
+                || trimmed.startsWith("no faculty listed")
+                || trimmed.equals("no faculty")
+                || trimmed.equals("faculty missing")
+                || trimmed.equals("unassigned")
+                || trimmed.equals("none")
+                || trimmed.equals("n/a")
+                || trimmed.equals("na")
+                || trimmed.equals("tbd")
+                || trimmed.equals("tba")
+                || trimmed.equals("-")
+                || trimmed.equals("—");
+    }
+
+    /**
+     * Splits combined laboratory/co-teaching faculty labels separated by "+" into individual tokens.
+     * Example: "KGJ + KGM" -> ["KGJ", "KGM"], "MSC+PTS" -> ["MSC", "PTS"].
+     * Filters out placeholder values such as "(Missing Faculty)" or "No faculty listed".
+     */
+    public static List<String> splitFacultyTokens(String rawFacultyText) {
+        if (rawFacultyText == null || rawFacultyText.isBlank()) {
+            return List.of();
+        }
+        List<String> tokens = new ArrayList<>();
+        java.util.LinkedHashSet<String> seenNorm = new java.util.LinkedHashSet<>();
+        for (String part : rawFacultyText.split("\\+")) {
+            String trimmed = part.trim();
+            if (trimmed.isBlank() || isPlaceholderFacultyLabel(trimmed)) continue;
+            String norm = trimmed.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+            if (!norm.isBlank() && seenNorm.add(norm)) {
+                tokens.add(trimmed);
+            }
+        }
+        return tokens;
     }
 
     private int detectSpan(String periodText, LocalTime[] times, String extra) {

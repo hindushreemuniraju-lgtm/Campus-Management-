@@ -1,4 +1,4 @@
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { RouteErrorBoundary } from '../components/common/RouteErrorBoundary';
 import { Navbar } from '../components/layout/Navbar';
 import { Footer } from '../components/layout/Footer';
@@ -21,6 +21,7 @@ import { TeacherAssignmentsPage } from '../pages/teacher/TeacherAssignmentsPage'
 import { TeacherStudentsPage } from '../pages/teacher/TeacherStudentsPage';
 import { TeacherProfilePage } from '../pages/teacher/TeacherProfilePage';
 import { TeacherTimetablePage } from '../pages/teacher/TeacherTimetablePage';
+import { TeacherAdjustmentsPage } from '../pages/teacher/TeacherAdjustmentsPage';
 import { TeacherAttendancePage } from '../pages/teacher/TeacherAttendancePage';
 import { TeacherAttendanceRegisterPage } from '../pages/teacher/TeacherAttendanceRegisterPage';
 import { TeacherCorrectionsPage } from '../pages/teacher/TeacherCorrectionsPage';
@@ -36,6 +37,7 @@ import { AdminAssignmentsPage } from '../pages/admin/AdminAssignmentsPage';
 import { AdminTimetablePage } from '../pages/admin/AdminTimetablePage';
 import { AdminTimetableEditorPage } from '../pages/admin/AdminTimetableEditorPage';
 import { AdminTimetableUploadPage } from '../pages/admin/AdminTimetableUploadPage';
+import { AdminAdjustmentsPage } from '../pages/admin/AdminAdjustmentsPage';
 import { AdminClassroomsPage } from '../pages/admin/AdminClassroomsPage';
 import { AdminPeriodsPage } from '../pages/admin/AdminPeriodsPage';
 import { AdminAttendancePage } from '../pages/admin/AdminAttendancePage';
@@ -46,6 +48,7 @@ import { AdminNotificationsPage } from '../pages/admin/AdminNotificationsPage';
 import { NotificationsPage } from '../pages/common/NotificationsPage';
 import { AdminBulkImportPage } from '../pages/admin/AdminBulkImportPage';
 import { AdminAccountsPage } from '../pages/admin/AdminAccountsPage';
+import { AdminSetupPage } from '../pages/admin/AdminSetupPage';
 import { StudentPreviewPage } from '../pages/student/StudentPreviewPage';
 import { TeacherPreviewPage } from '../pages/teacher/TeacherPreviewPage';
 import { AdminPreviewPage } from '../pages/admin/AdminPreviewPage';
@@ -59,6 +62,11 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
       <Footer />
     </div>
   );
+}
+
+function LegacyBulkImportRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/admin/import${location.search}`} replace />;
 }
 
 export function AppRoutes() {
@@ -185,6 +193,14 @@ export function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['TEACHER']}>
             <TeacherTimetablePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/teacher/adjustments"
+        element={
+          <ProtectedRoute allowedRoles={['TEACHER']}>
+            <TeacherAdjustmentsPage />
           </ProtectedRoute>
         }
       />
@@ -365,6 +381,14 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/admin/adjustments"
+        element={
+          <ProtectedRoute allowedRoles={['ADMIN']}>
+            <AdminAdjustmentsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/admin/timetable/:id"
         element={
           <ProtectedRoute allowedRoles={['ADMIN']}>
@@ -412,11 +436,20 @@ export function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route path="/admin/bulk-import" element={<LegacyBulkImportRedirect />} />
       <Route
         path="/admin/accounts"
         element={
           <ProtectedRoute allowedRoles={['ADMIN']}>
             <AdminAccountsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/setup"
+        element={
+          <ProtectedRoute allowedRoles={['ADMIN']}>
+            <AdminSetupPage />
           </ProtectedRoute>
         }
       />
