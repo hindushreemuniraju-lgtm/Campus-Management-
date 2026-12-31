@@ -245,6 +245,16 @@ public class AdminTimetableController {
                 .body(ApiResponse.ok(importService.confirmUpload(req, admin.getUsername()), clock.instant()));
     }
 
+    @GetMapping("/import/template")
+    public ResponseEntity<byte[]> downloadImportTemplateAlias(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "csv") String format
+    ) throws IOException {
+        if ("xlsx".equalsIgnoreCase(format)) {
+            return downloadXlsxTemplate();
+        }
+        return downloadCsvTemplate();
+    }
+
     @GetMapping("/templates/csv")
     public ResponseEntity<byte[]> downloadCsvTemplate() throws IOException {
         return ResponseEntity.ok()

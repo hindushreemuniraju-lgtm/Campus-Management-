@@ -1716,7 +1716,7 @@ export function AdminTimetableUploadPage() {
   };
 
   const downloadCsvTemplate = () => {
-    window.open(`${getApiBaseUrl()}/admin/timetables/import/template`, '_blank', 'noopener');
+    window.open(`${getApiBaseUrl()}/admin/timetables/templates/csv`, '_blank', 'noopener');
   };
 
   const subjectLabel = (id: string | null) => {

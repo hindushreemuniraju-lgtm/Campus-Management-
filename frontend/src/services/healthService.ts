@@ -1,7 +1,8 @@
 import type { ApiEnvelope, HealthStatusData } from '../types/health';
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api/v1';
+  import.meta.env.VITE_API_BASE_URL ??
+  (import.meta.env.PROD ? '/api/v1' : 'http://localhost:8080/api/v1');
 
 export async function fetchBackendHealth(signal?: AbortSignal): Promise<HealthStatusData> {
   const response = await fetch(`${API_BASE_URL}/health`, {
